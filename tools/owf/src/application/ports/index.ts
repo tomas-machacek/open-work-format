@@ -30,7 +30,7 @@ export interface ViewPorts extends WorkspacePorts {
 import type {
   Action,
   PersistedAction,
-  ActionState,
+  PersistedActionState,
   ActionProjection,
 } from '../../domain/actions/index.js';
 
@@ -45,7 +45,7 @@ export interface ActionRepository {
     path: string,
     id: string,
     time: string,
-    validate: (target: Action, actions: Action[]) => void,
+    validate: (target: PersistedAction, actions: PersistedAction[]) => void,
     cleanup: (organization: ViewOrganization) => ViewOrganization,
   ): { id: string; title: string };
   create(
@@ -53,18 +53,25 @@ export interface ActionRepository {
     action: Action,
     organizationChange?: ViewOrganizationChange,
   ): void;
-  get(path: string, id: string): ActionProjection | undefined;
+  get(
+    path: string,
+    id: string,
+  ): ActionProjection<PersistedActionState> | undefined;
   list(
     path: string,
-    filter?: { owner?: string; recursive?: boolean; states?: ActionState[] },
-  ): ActionProjection[];
+    filter?: {
+      owner?: string;
+      recursive?: boolean;
+      states?: PersistedActionState[];
+    },
+  ): ActionProjection<PersistedActionState>[];
   update(
     path: string,
     id: string,
     // Runs once on a validated record inside the write transaction; do not mutate current.
     change: (
       current: Action,
-      target: (id: string) => Action | undefined,
+      target: (id: string) => PersistedAction | undefined,
       snapshot: ViewWriteSnapshot,
     ) => Action,
     organizationChange?: ViewOrganizationChange,

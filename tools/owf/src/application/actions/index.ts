@@ -6,6 +6,9 @@ import {
   type ActionProjection,
   actionId,
   actionState,
+  persistedActionStates,
+  type PersistedActionState,
+  type ActionState,
   editAction,
   validateEditRequest,
   validateStateRequest,
@@ -26,6 +29,7 @@ import { getView, reconcilePlacements } from '../views/index.js';
 
 export type {
   Action,
+  PersistedAction,
   ActionProjection,
   ActionInput,
   SetActionInput,
@@ -34,6 +38,7 @@ export interface ListActionsInput {
   search?: string | undefined;
   owner?: string | undefined;
   recursive?: boolean | undefined;
+  includeArchived?: boolean | undefined;
   state?: string[] | undefined;
 }
 export interface ListActionsResult {
@@ -41,7 +46,7 @@ export interface ListActionsResult {
     status: 'listed';
     type: 'actions';
     root: string;
-    actions: ActionProjection[];
+    actions: ActionProjection<PersistedActionState>[];
   };
   warnings: [];
 }
@@ -61,7 +66,16 @@ export function listActions(
       'INVALID_ARGUMENT',
       '--recursive requires --owner.',
     );
-  const states = input.state?.map(actionState);
+  if (input.includeArchived && input.state !== undefined)
+    throw new WorkspaceError(
+      'INVALID_ARGUMENT',
+      'Cannot combine --include-archived with --state.',
+    );
+  const states = input.includeArchived
+    ? [...persistedActionStates]
+    : input.state?.map((value) =>
+        value === 'archived' ? value : actionState(value),
+      );
   const ownerFilter =
     input.owner === undefined
       ? undefined
@@ -90,13 +104,15 @@ export function listActions(
     warnings: [],
   };
 }
-export interface ActionResult {
+export interface ActionResult<
+  S extends PersistedActionState = PersistedActionState,
+> {
   result: {
     status: 'created' | 'found' | 'updated' | 'unchanged';
     type: 'action';
     root: string;
     uri: string;
-    action: ActionProjection;
+    action: ActionProjection<S>;
   };
   warnings: [];
 }
@@ -179,11 +195,11 @@ function workspace(start: string, ports: ActionPorts) {
     );
   return found;
 }
-function result(
+function result<S extends PersistedActionState>(
   root: string,
-  action: ActionProjection,
+  action: ActionProjection<S>,
   status: ActionResult['result']['status'],
-): ActionResult {
+): ActionResult<S> {
   return {
     result: {
       status,
@@ -201,7 +217,7 @@ export function setAction(
   input: SetActionInput,
   ports: ActionPorts,
   expected?: ExpectedActionSnapshot,
-): ActionResult {
+): ActionResult<ActionState> {
   const id = actionId(identifier);
   validateEditRequest(input);
   const explicit =
@@ -275,7 +291,7 @@ export function createActionInView(
   input: ActionInput,
   target: ViewCreationTarget,
   ports: ActionPorts & ViewPorts,
-): ActionResult {
+): ActionResult<ActionState> {
   const { definition } = getView(start, target.view, ports).result;
   if (JSON.stringify(definition) !== target.expected_definition)
     throw new WorkspaceError(
@@ -300,7 +316,7 @@ export function createAction(
   input: ActionInput,
   ports: ActionPorts,
   destination?: ViewCreationTarget,
-): ActionResult {
+): ActionResult<ActionState> {
   const found = workspace(start, ports);
   const creationDefinition = destination?.expected_definition;
   const title = validateTitle(input.title);

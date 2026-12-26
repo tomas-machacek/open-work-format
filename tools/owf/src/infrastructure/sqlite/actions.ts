@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { ActionRepository } from '../../application/ports/index.js';
 import {
   projectAction,
+  actionStates,
   type Action,
   type PersistedAction,
 } from '../../domain/actions/index.js';
@@ -93,12 +94,7 @@ export const actionRepository: ActionRepository = {
           'ACTION_NOT_FOUND',
           'No Action with that ID exists in this Workspace.',
         );
-      if (!isUnarchived(target))
-        throw new WorkspaceError(
-          'ACTION_IN_USE',
-          'Cannot delete an archived Action.',
-        );
-      validate(target, [...actions.values()].filter(isUnarchived));
+      validate(target, [...actions.values()]);
       const before = { placements: readPlacements(db), order: readOrder(db) };
       const after = cleanup(before);
       writePlacements(db, before.placements, after.placements, time);
@@ -143,10 +139,7 @@ export const actionRepository: ActionRepository = {
         );
       const action = change(
         current,
-        (targetId) => {
-          const target = byId.get(targetId);
-          return target && isUnarchived(target) ? target : undefined;
-        },
+        (targetId) => byId.get(targetId),
         snapshot,
       );
       const fields = (
@@ -322,15 +315,15 @@ export const actionRepository: ActionRepository = {
       db.exec('PRAGMA busy_timeout = 1000');
       const byId = readActions(db);
       return [...byId.values()]
-        .filter(isUnarchived)
         .filter(
           (action) =>
             (filter?.owner === undefined ||
               (filter.recursive
                 ? action.owner.url.startsWith(filter.owner)
                 : action.owner.url === filter.owner)) &&
-            (filter?.states === undefined ||
-              filter.states.includes(action.state)),
+            (filter?.states ?? actionStates).some(
+              (state) => state === action.state,
+            ),
         )
         .map((action) => projectAction(action, (id) => byId.get(id)));
     } catch (error) {
@@ -414,7 +407,7 @@ export const actionRepository: ActionRepository = {
       db.exec('PRAGMA busy_timeout = 1000');
       const byId = readActions(db);
       const action = byId.get(id);
-      return action === undefined || !isUnarchived(action)
+      return action === undefined
         ? undefined
         : projectAction(action, (targetId) => byId.get(targetId));
     } catch {

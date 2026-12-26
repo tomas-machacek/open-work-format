@@ -803,7 +803,9 @@ function renderAction(result: ActionResult): string {
   return `${result.result.status} action\nTitle: ${action.title}\nID: ${action.id}\nURI: ${result.result.uri}\nState: ${action.state}\n${renderBlocking(action)}\nOwner: ${action.owner.url}${action.waiting_for === undefined ? '' : `\nWaiting for: ${action.waiting_for}`}\n${action.blocking.dependencies.length === 0 ? 'Dependencies: none' : `Dependencies:\n${action.blocking.dependencies.map((target) => `  ${target.uri} | ${target.title} | ${target.state} | ${target.satisfied ? 'satisfied' : 'unresolved'}`).join('\n')}`}\nDescription: ${action.description ?? '(none)'}\nCreated: ${action.created_at}\nUpdated: ${action.updated_at}\nRoot: ${result.result.root}`;
 }
 
-function renderBlocking(action: ActionProjection): string {
+function renderBlocking(
+  action: Pick<ActionProjection, 'blocking' | 'manual_block'>,
+): string {
   const { blocking } = action;
   const reasons = [
     ...(blocking.manual ? ['manual'] : []),

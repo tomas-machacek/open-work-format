@@ -11,6 +11,9 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { serve } from '../../src/bootstrap/server.js';
 import {
   initialize,
+  archiveAction,
+  deleteAction,
+  listActions,
   createAction,
   createView,
   showView,
@@ -21,7 +24,12 @@ import {
   moveAction,
 } from '../../src/bootstrap/workspaces.js';
 import { displayView } from '../../src/application/views/index.js';
-import { viewResponse, viewsResponse } from '../../src/contracts/index.js';
+import {
+  boardResponse,
+  boardError,
+  viewResponse,
+  viewsResponse,
+} from '../../src/contracts/index.js';
 import { cleanup, temporaryDirectory } from '../support/workspace.js';
 import { semanticSnapshot } from '../support/store-snapshot.js';
 
@@ -510,4 +518,95 @@ test('web column creation and global deletion enforce strict write boundaries an
       .columns.flatMap((c) => c.members)
       .some((a) => a.id === action.id),
   ).toBe(false);
+});
+
+test.each(['completed', 'cancelled'])(
+  'archived %s prerequisites stay visible in details only and stale HTTP writes fail',
+  async (state) => {
+    const { root, store, server, view, read } = await setup();
+    const target = createAction(root, { title: 'Draft', state }).result.action;
+    const live = createAction(root, { title: 'Review' }).result.action;
+    setAction(root, live.id, { addDependency: [target.id] });
+    await read();
+    archiveAction(root, target.id);
+    expect(listActions(root, { state: [state] }).result.actions).toEqual([]);
+    expect(
+      listActions(root, { includeArchived: true }).result.actions,
+    ).toHaveLength(2);
+    expect(
+      listActions(root, { state: ['archived', 'open'], search: 'draft' }).result
+        .actions,
+    ).toEqual([getAction(root, target.id).result.action]);
+    const board = await server.inject('/api/actions');
+    expect(boardResponse.parse(board.json()).actions).toMatchObject([
+      {
+        id: live.id,
+        blocking: {
+          blocked: state === 'cancelled',
+          dependencies: [
+            {
+              state: 'archived',
+              archived_from: state,
+              satisfied: state === 'completed',
+            },
+          ],
+        },
+      },
+    ]);
+    expect(
+      viewResponse
+        .parse((await read()).json())
+        .columns.flatMap((c) => c.members)
+        .map((a) => a.id),
+    ).toEqual([live.id]);
+    const before = semanticSnapshot(root, store);
+    const address = server.server.address();
+    if (!address || typeof address === 'string')
+      throw new Error('Missing port');
+    const headers = {
+      host: `127.0.0.1:${address.port}`,
+      origin: `http://127.0.0.1:${address.port}`,
+      'content-type': 'application/json',
+    };
+    const edit = await server.inject({
+      method: 'PATCH',
+      url: `/api/actions/${target.id}`,
+      headers,
+      payload: {
+        expected: {
+          title: target.title,
+          owner: target.owner,
+          state,
+          updated_at: target.updated_at,
+        },
+        title: 'Changed',
+      },
+    });
+    expect(boardError.parse(edit.json()).error.code).toBe(
+      'ACTION_UPDATE_FAILED',
+    );
+    const move = await server.inject({
+      method: 'POST',
+      url: `/api/views/${view.id}/moves`,
+      headers,
+      payload: { action: target.id, column: 'todo' },
+    });
+    expect(boardError.parse(move.json()).error.code).toBe(
+      'ACTION_UPDATE_FAILED',
+    );
+    expect(() => deleteAction(root, target.id)).toThrow(/Review/);
+    expect(semanticSnapshot(root, store)).toEqual(before);
+    setAction(root, live.id, { removeDependency: [target.id] });
+    expect(deleteAction(root, target.id).result.status).toBe('deleted');
+  },
+);
+
+test('archived dependents still guard permanent deletion', async () => {
+  const { root } = await setup();
+  const target = createAction(root, { title: 'Draft' }).result.action;
+  const dependent = createAction(root, { title: 'Review', state: 'cancelled' })
+    .result.action;
+  setAction(root, dependent.id, { addDependency: [target.id] });
+  archiveAction(root, dependent.id);
+  expect(() => deleteAction(root, target.id)).toThrow(/Review/);
 });

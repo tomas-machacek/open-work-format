@@ -894,7 +894,7 @@ test.each(
     ['--recursive'],
     ['--owner', '/../'],
     ['--json', '--owner'],
-    ['--state', 'archived'],
+    ['--state', 'unknown'],
     ['--state', 'open,waiting'],
     ['extra'],
   ].map((args) => ({ args })),

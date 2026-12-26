@@ -1,4 +1,7 @@
-import type { Action } from '../../../src/application/actions/index.js';
+import type {
+  Action,
+  PersistedAction,
+} from '../../../src/application/actions/index.js';
 import {
   After,
   Given,
@@ -41,11 +44,11 @@ import {
 } from '../../support/workspace.js';
 
 class WorkspaceWorld extends World {
-  listed: Action[] = [];
+  listed: PersistedAction[] = [];
   action: Action | undefined;
   actionOwner = '';
   prerequisite: Action | undefined;
-  blockedBefore: Action | undefined;
+  blockedBefore: PersistedAction | undefined;
   base = temporaryDirectory();
   root = this.base;
   cwd = this.root;

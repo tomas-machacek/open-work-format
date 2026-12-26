@@ -27,8 +27,8 @@ export interface Action<State extends PersistedActionState = ActionState> {
 }
 
 export function validateActionDeletion(
-  target: Action,
-  actions: readonly Action[],
+  target: PersistedAction,
+  actions: readonly PersistedAction[],
 ): void {
   const referring = actions
     .filter(
