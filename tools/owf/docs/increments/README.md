@@ -59,7 +59,7 @@ link and a one-line description; keep its status in sync.
 | [0037 — Inbox layout and reclaimed board space](0037-inbox-layout.md)                    | Put Inbox on the left and reclaim board space when its list is hidden while retaining capture.                     | completed |
 | [0038 — Compact Inbox capture and shared button styling](0038-inbox-capture-polish.md)   | Unify button styling and place compact Inbox capture below the Workspace header.                                   | completed |
 | [0039 — Bound CLI test journeys](0039-cli-timeout-repair.md)                             | Separate independent CLI cases and bound child execution while preserving process coverage.                        | completed |
-| [0040 — Archive Actions through the CLI](0040-action-archive-cli.md)                     | Archive finished Actions via CLI, preserving identity and dependency meaning.                                      | reviewed  |
+| [0040 — Archive Actions through the CLI](0040-action-archive-cli.md)                     | Archive finished Actions via CLI, preserving identity and dependency meaning.                                      | completed |
 
 0022 depends on completed [0021](0021-view-evaluation-cli.md), merged through [PR #27](https://github.com/tomas-machacek/open-work-format/pull/27).
 

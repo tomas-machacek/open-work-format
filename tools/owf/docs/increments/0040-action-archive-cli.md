@@ -1,6 +1,6 @@
 # 0040 — Archive Actions through the CLI
 
-> Status: reviewed
+> Status: completed
 > Description: Remove finished Actions from everyday lists and boards while keeping them retrievable and preserving dependency meaning.
 > Depends on: [0017](0017-action-blocking-cli.md), [0024](0024-view-order-cli.md) and [0027](0027-delete-action-view-cli.md).
 
@@ -135,4 +135,33 @@ parity wording and scenario with the CLI-only decision during implementation.
 Manual trial in a disposable new Workspace: run
 `owf create action --title "Compare suppliers" --state completed`, copy its ID
 and archive it once using the first example. Compare default and archived
-lists, retrieve it by URI, refresh the board and retry archival to see rejection.
+lists, retrieve it by URI, refresh the board and retry archival to see rejection.\n
+
+## Delivery and independent review
+
+Reviewed the nine implementation commits ending at 4520eee against AC1–7.
+The domain owns disposition and satisfaction; the application coordinates
+through ports. SQLite validates the full graph before filtering and reads under
+the writer lock before committing Action, placement, order and history together.
+No HTTP archive operation or browser control was added.
+
+- AC1–2: both prerequisite outcomes and link directions survive; default,
+  inclusive and archived searches and original-ID lookup agree.
+- AC3–5: two Views retain opposite survivor orders. Invalid transitions and
+  injected Action, View event and rank failures leave snapshots unchanged.
+- AC6: built CLI tests cover selectors, formats, filters and exit codes.
+  Browser tests cover both refresh paths, stale writes and dependency removal.
+- AC7: schema 11 persists across processes. Constraints and read validation
+  reject bad dispositions; schema 10 rejection includes repeat initialization.
+
+Windows, Node 24.21.0: ran full `npm run verify` as required for final
+integration evidence (exit 0; 325 integration tests, 53 scenarios, 96 CLI
+and 36 browser tests). In the disposable trial above, after retrying initial
+navigation once the server was ready, UUID archival emptied the default list.
+Archived listing and URI lookup showed the same ID and completed disposition.
+Chromium Refresh removed the visible card; repeat archival explained the
+allowed states and exited 1.
+
+No unresolved findings or contract deviations requiring approval. The agreed
+CLI-only parity exception and schema break stand; no migration or release
+was tested or delivered.
