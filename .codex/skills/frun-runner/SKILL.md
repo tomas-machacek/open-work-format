@@ -32,13 +32,22 @@ on the solution design.**
 
 ### Step 3 — Execute strictly within scope
 
+Before changing OWF tool code, follow `tools/owf/AGENTS.md` and use
+`tools/owf/docs/code-map.md` to locate affected modules and tests. Read and
+apply the relevant sections of `tools/owf/docs/architecture.md` and
+`tools/owf/docs/development-guidelines.md` even when the task omits them.
+
 - Do **only** what the task description asks for.
 - Do **not** fix unrelated issues you discover. Instead, create a follow-up beads task under the existing epic. See `frun-beads-molecule-authoring` for follow-up task quality rules.
 - Do **not** report blockers by expanding scope — document them and comment on the task.
 
 ### Step 4 — Handle GHERKIN-labelled tasks
 
-If the task is labelled `GHERKIN`, use the **`python-acceptance-test-from-gherkin`** skill to create or update pytest-bdd feature files and step definitions. Do not copy those rules here.
+If the task is labelled `GHERKIN`, follow the active project's agent instructions
+to find its acceptance testing guidance. Inspect nearby feature files and step
+definitions before creating or updating them. Use the project's framework,
+file locations and verification commands. Use a specialized skill only if it
+matches the project's test stack.
 
 ### Step 5 — Complete the task
 
@@ -76,4 +85,3 @@ Do **not** leave the task in an incomplete state without this documentation.
 ## Related skills
 
 - See `frun-beads-molecule-authoring` for follow-up task quality rules and the post-completion summary comment requirement.
-- See `python-acceptance-test-from-gherkin` for implementing acceptance tests from GHERKIN-labelled tasks.

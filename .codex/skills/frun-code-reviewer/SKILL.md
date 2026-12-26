@@ -10,6 +10,12 @@ description: Review implemented code changes against the solution design, then c
 1. **Understand feature or functionality** — Distil and understand the feature/functionality from the description given by the user (e.g. solution design file).
 2. **Understand the scope of changes** — Run `git diff main...HEAD` to see all changes that were implemented. This is the complete scope of the review.
 3. **Conduct thorough code review** — Read the active project's root `AGENTS.md` and follow the relevant project rules for code review. If `AGENTS.md` is absent, consult the project's existing documentation for those rules.
+   For OWF tool changes, follow `tools/owf/AGENTS.md` and use
+   `tools/owf/docs/code-map.md` to trace affected modules and tests.
+   Independently check the diff against the relevant sections of
+   `tools/owf/docs/architecture.md` and `tools/owf/docs/development-guidelines.md`.
+   Check module boundaries, dependency direction, test coverage and verification
+   evidence even when the task omits these checks.
 4. **Create beads tasks for every finding** — For each problem found, use **`frun-review-findings-to-beads`** to create a beads task. Do NOT fix any problems in place.
 5. **Return structured result** — Return a structured output describing the code review results.
 
