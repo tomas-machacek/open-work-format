@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, expect, test } from 'vitest';
 import {
+  archiveAction,
   initialize,
   createActionInView,
   createView,
@@ -454,4 +455,65 @@ test('column creation appends after implicit members, uses destination default, 
   expect(() => add('todo', 'Rollback')).toThrow();
   expect(semanticSnapshot(root, store)).toEqual(atomic);
   expect(getAction(root, chosen.id).result.action.title).toBe('Chosen');
+});
+test('archive clears explicit placements and ranks in independent Views without changing dependencies', () => {
+  const { root, store, create, view, rows, titles, file, valid } = setup();
+  writeFileSync(
+    file,
+    valid.replace(
+      '    - id: done',
+      '    - id: reviewed\n      title: Reviewed\n      status: completed\n    - id: done',
+    ),
+  );
+  const a = create('A', 1, 'completed');
+  const b = create('B', 2);
+  const c = create('C', 3, 'completed');
+  setAction(root, b.id, { addDependency: [a.id], state: 'completed' });
+  const dependent = create('Dependent', 4);
+  setAction(root, dependent.id, { addDependency: [b.id] });
+  const first = view(),
+    second = view();
+  for (const id of [first, second]) {
+    for (const action of [a, b, c])
+      moveAction(root, action.id, { view: id, column: 'done' });
+  }
+  moveAction(root, c.id, { view: second, column: 'done', position: 1 });
+  expect(
+    rows('view_placements').filter((row) => row.action_id === b.id),
+  ).toHaveLength(2);
+  const history = rows('action_events'),
+    events = rows('view_events');
+  const { action } = archiveAction(root, 'owf:action:' + b.id).result;
+  expect(action).toMatchObject({
+    state: 'archived',
+    archived_from: 'completed',
+    depends_on: ['owf:action:' + a.id],
+  });
+  expect(getAction(root, dependent.id).result.action).toMatchObject({
+    depends_on: ['owf:action:' + b.id],
+    blocking: { blocked: false },
+  });
+  expect(titles(first, 'done')).toEqual(['A', 'C']);
+  expect(titles(second, 'done')).toEqual(['C', 'A']);
+  for (const table of ['view_order', 'view_placements'])
+    expect(rows(table).some((row) => row.action_id === b.id)).toBe(false);
+  expect(rows('action_events')).toEqual([
+    ...history,
+    expect.objectContaining({
+      kind: 'action.archived',
+      action_id: b.id,
+      old_state: 'completed',
+      new_state: 'archived',
+      created_at: action.updated_at,
+    }),
+  ]);
+  const added = rows('view_events').slice(events.length);
+  expect(added).toHaveLength(4);
+  for (const id of [first, second])
+    expect(
+      added.filter((row) => row.view_id === id).map((row) => row.kind),
+    ).toEqual(['view.placement_changed', 'view.order_changed']);
+  const before = semanticSnapshot(root, store);
+  expect(() => archiveAction(root, b.id)).toThrow(/archived/);
+  expect(semanticSnapshot(root, store)).toEqual(before);
 });

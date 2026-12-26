@@ -40,3 +40,15 @@ Feature: Independent manual blocks and Action prerequisites
     When I complete the prerequisite
     And I give the completed prerequisite an unfinished prerequisite
     Then the dependent Action is blocked only manually
+
+  Scenario Outline: AC1 Preserve the outcome of a prerequisite
+    Given a standalone Action workspace
+    And "Review" depends on a <state> Action "Draft" that depends on "Research"
+    When I archive "Draft"
+    Then "Draft" is archived from <state> with its identity and content intact
+    And "Review" still depends on "Draft" and the prerequisite is <result>
+
+    Examples:
+      | state     | result      |
+      | completed | satisfied   |
+      | cancelled | unsatisfied |

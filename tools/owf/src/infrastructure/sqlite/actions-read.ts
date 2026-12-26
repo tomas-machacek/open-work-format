@@ -3,7 +3,9 @@ import { z } from 'zod';
 import {
   projectAction,
   actionId,
-  actionStates,
+  persistedActionStates,
+  validateActionDisposition,
+  type PersistedAction,
   type Action,
 } from '../../domain/actions/index.js';
 import {
@@ -15,7 +17,8 @@ const rowSchema = z
   .object({
     id: z.string(),
     title: z.string(),
-    state: z.enum(actionStates),
+    state: z.enum(persistedActionStates),
+    archived_from: z.enum(['completed', 'cancelled']).nullable(),
     waiting_for: z.string().nullable(),
     manual_block: z.string().nullable(),
     depends_on: z.string(),
@@ -26,15 +29,19 @@ const rowSchema = z
   })
   .strict();
 
-function mapRow(value: unknown): Action {
+function mapRow(value: unknown): PersistedAction {
   const row = rowSchema.parse(value);
+  validateActionDisposition({
+    state: row.state,
+    archived_from: row.archived_from ?? undefined,
+  });
   const dependencies = z.array(z.string()).parse(JSON.parse(row.depends_on));
   if (
     new Set(dependencies).size !== dependencies.length ||
     dependencies.some((uri) => uri !== `owf:action:${actionId(uri)}`) ||
     (row.manual_block !== null &&
       (!row.manual_block.trim() ||
-        ['completed', 'cancelled'].includes(row.state)))
+        ['completed', 'cancelled', 'archived'].includes(row.state)))
   )
     throw new Error('Invalid blocking data');
   if (
@@ -71,6 +78,7 @@ function mapRow(value: unknown): Action {
     id: row.id,
     title: row.title,
     state: row.state,
+    ...(row.archived_from === null ? {} : { archived_from: row.archived_from }),
     depends_on: dependencies.sort(),
     ...(row.manual_block === null ? {} : { manual_block: row.manual_block }),
     ...(row.waiting_for === null ? {} : { waiting_for: row.waiting_for }),
@@ -83,11 +91,11 @@ function mapRow(value: unknown): Action {
 
 // One statement loads all authoritative source/target facts from a single SQLite snapshot.
 // Validate all rows and references before selection so filters cannot conceal corruption.
-export function readActions(db: DatabaseSync): Map<string, Action> {
+export function readActions(db: DatabaseSync): Map<string, PersistedAction> {
   try {
     const actions = db
       .prepare(
-        'SELECT id,title,state,owner_url,description,created_at,updated_at,waiting_for,manual_block,depends_on FROM actions ORDER BY created_at DESC, id ASC',
+        'SELECT id,title,state,archived_from,owner_url,description,created_at,updated_at,waiting_for,manual_block,depends_on FROM actions ORDER BY created_at DESC, id ASC',
       )
       .all()
       .map((row) => {
@@ -119,4 +127,8 @@ export function readActions(db: DatabaseSync): Map<string, Action> {
       'Could not read valid Actions and prerequisites. Check store access and integrity.',
     );
   }
+}
+
+export function isUnarchived(action: PersistedAction): action is Action {
+  return action.state !== 'archived';
 }

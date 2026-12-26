@@ -57,6 +57,10 @@ can be used; existing topic files and Knowledge indexes are preserved with
 warnings identifying retained content and manual navigation work. Unsafe path
 collisions fail. Never overwrite user guidance or navigation.
 
+New stores use schema 11. Schema 10 requires a separate upgrade before use.
+Pause all writes and back up the entire Workspace and any external Operational
+Store before upgrading. A backup does not convert the store.
+
 Unavailable storage is an error, not an empty collection. Unsupported schemas
 are refused without mutation or migration. Keep the original Workspace intact,
 inspect diagnostics and use a separate disposable directory for experiments.
@@ -141,7 +145,7 @@ errors; installed help owns syntax.
 Actions start open unless --state selects open, in_progress, waiting, completed
 or cancelled. Creation uses [owner context](workspace.md); explicit --owner
 overrides it and --owner / selects the Workspace.
-Archival and Outcome dependency targets are not implemented.
+Outcome dependency targets are not implemented.
 
 ## Find work
 
@@ -156,8 +160,27 @@ owf list actions --search "delivery" --owner /_projects/kitchen/ --recursive --s
 Lists cover the Workspace, regardless of working directory. --owner matches
 direct ownership; --recursive requires --owner and includes descendant Outcomes.
 Repeated --state flags match any selected state, combined with owner/search;
-comma-separated states are invalid. Terminal Actions remain included unless
-filtered out.
+comma-separated states are invalid. Completed and cancelled Actions remain listed
+until archived.
+
+## Archive finished work
+
+Use the CLI to hide a completed or cancelled Action without deleting its record
+or links. Use the returned UUID for {id}:
+
+\`\`\`sh
+owf create action --title "Compare suppliers" --state completed --json
+owf archive action {id}
+owf get action owf:action:{id} --json
+owf list actions --state archived
+owf list actions --include-archived --search "supplier"
+
+\`\`\`
+
+Default lists and searches omit archives. Use --include-archived for all six
+states or repeat --state to select a union, never both. Owner and search still
+narrow results. Inspect archived_from for the original disposition. Archived
+Actions cannot be edited, moved or restored.
 
 Search finds a literal case-insensitive substring in title OR description,
 without ranking. Outer search whitespace is trimmed; diacritics remain significant.
@@ -167,7 +190,10 @@ data fails, even outside a filter.
 
 ## Edit and Waiting
 
+Use the new open Action ID below, not the archived ID.
+
 \`\`\`sh
+owf create action --title "Call another supplier" --json
 owf set action {id} --state waiting --waiting-for "Supplier reply" --json
 owf set action {id} --state waiting --waiting-for "New reply date"
 owf set action {id} --title "Call supplier" --description "Confirm date" --owner /_projects/kitchen/
@@ -178,7 +204,7 @@ owf set action {id} --state open
 \`\`\`
 
 Supply at least one change. A supplied owner is checked against its Markdown
-ancestry; omission preserves its stored URL. Any state can be edited; terminal
+ancestry; omission preserves its stored URL. Any non-archived state can be edited; terminal
 Actions can be reopened. Clear a description explicitly or store literal text.
 Waiting differs from blocking. Its optional nonblank literal reason requires
 the resulting waiting state. Omission preserves a current reason; clearing keeps
@@ -215,7 +241,7 @@ together with entering completed or cancelled; terminal results cannot retain it
 
 ## Derived blocking and completion
 
-Only completed prerequisites satisfy dependencies. Cancelled, waiting, open and
+Completed prerequisites, even after archival, satisfy dependencies. Cancelled (even after archival), waiting, open and
 in_progress targets remain unresolved. Blocking is separate from execution state;
 Waiting alone does not block work.
 
@@ -293,7 +319,7 @@ Definition URLs are Workspace-rooted even from descendants; use forward slashes
 and URL encoding, such as /_views/My%20board.md. Each create makes an independent
 instance. Optional owf.id identifies the definition and is checked, never repaired.
 Get reads configuration; list inventories even broken references; show evaluates
-all Workspace Actions with one-based positions per column. Empty columns stay
+all non-archived Workspace Actions with one-based positions per column. Empty columns stay
 visible. Reads do not save changes or implicitly narrow to the working directory.
 
 ## Routing, placement and order
@@ -417,6 +443,10 @@ Refresh is queued during movement and required-reason input.
 
 ## Delete globally
 
+After CLI archival, refresh either board. The card leaves every View and
+Default Kanban without reordering survivors. Dependency details still show
+the original disposition. See the Actions guide for retrieval.
+
 Both modes expose Delete Action in detail with confirmation identifying the
 Action and warning of permanent global removal and loss of unsaved edits.
 Cancel preserves it; confirmation deletes it from every View.
@@ -443,6 +473,10 @@ owf delete view {view-id} --json
 \`\`\`
 
 Use real Action/instance UUIDs from creation/list results without braces.
+To keep the record, use owf archive action {id} instead.
+Deletion also accepts archived targets. An archived dependent still guards its
+prerequisite and cannot be edited to remove the link.
+
 Commands work from root/descendants without a server. Any other Action depending
 on the target rejects deletion with ACTION_IN_USE, even for completed targets or
 terminal/cross-owner dependents. Inspect reported URIs/titles and explicitly

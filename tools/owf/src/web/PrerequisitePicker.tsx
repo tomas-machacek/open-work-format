@@ -266,7 +266,9 @@ export function PrerequisitePicker({
     );
     const observed = facts.get(uri);
     const useObserved =
-      observed && (!sourceFact || observed.request >= sourceRequest);
+      observed &&
+      sourceFact?.state !== 'archived' &&
+      (!sourceFact || observed.request >= sourceRequest);
     const target = useObserved ? observed.target : sourceFact;
     const stale = useObserved
       ? targetRefresh.stale && observed.request < targetRefresh.request
@@ -348,7 +350,7 @@ export function PrerequisitePicker({
               />
               <span className={styles.targetState}>
                 {target
-                  ? `${target.state} · ${target.satisfied ? 'Satisfied' : 'Unresolved'}${stale ? ' · Facts stale' : ''}`
+                  ? `${target.state}${target.archived_from ? ` from ${target.archived_from}` : ''} · ${target.satisfied ? 'Satisfied' : 'Unresolved'}${stale ? ' · Facts stale' : ''}`
                   : 'Facts unavailable'}
               </span>
               {(added || removed) && (

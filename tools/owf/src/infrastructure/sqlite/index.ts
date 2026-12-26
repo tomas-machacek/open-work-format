@@ -13,7 +13,7 @@ const inboxEventTableSchema = `CREATE TABLE inbox_events (
         )`;
 
 const eventTableSchema = `CREATE TABLE action_events (
-          event_id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('action.created','action.state_changed','action.updated','action.deleted')),
+          event_id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('action.created','action.state_changed','action.updated','action.deleted','action.archived')),
           action_id TEXT NOT NULL, created_at TEXT NOT NULL, title TEXT,
           old_state TEXT, new_state TEXT, old_waiting_for TEXT, new_waiting_for TEXT,
           changed_fields TEXT, old_owner_url TEXT, new_owner_url TEXT,
@@ -58,11 +58,12 @@ export const workspaceStore: WorkspaceStore = {
         'INSERT INTO owf_metadata (key, value) VALUES (?, ?)',
       );
       insert.run('format', 'owf-tool-operational');
-      insert.run('schema_version', '10');
+      insert.run('schema_version', '11');
       db.exec(`
         CREATE TABLE actions (
           id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL CHECK(length(trim(title)) > 0),
-          state TEXT NOT NULL CHECK(state IN ('open','in_progress','waiting','completed','cancelled')), owner_url TEXT NOT NULL,
+          state TEXT NOT NULL CHECK(state IN ('open','in_progress','waiting','completed','cancelled','archived')), owner_url TEXT NOT NULL,
+          archived_from TEXT CHECK((state = 'archived' AND archived_from IS NOT NULL AND archived_from IN ('completed','cancelled')) OR (state <> 'archived' AND archived_from IS NULL)),
           description TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
           waiting_for TEXT CHECK(waiting_for IS NULL OR (state = 'waiting' AND length(trim(waiting_for)) > 0)),
           manual_block TEXT CHECK(manual_block IS NULL OR (state IN ('open','in_progress','waiting') AND length(trim(manual_block)) > 0)),
@@ -110,13 +111,13 @@ export const workspaceStore: WorkspaceStore = {
           'INVALID_STORE',
           `Unrecognized store: ${path}`,
         );
-      if (version !== '10')
+      if (version !== '11')
         throw new WorkspaceError(
           'UNSUPPORTED_STORE_VERSION',
           `Unsupported store schema ${version}: ${path}`,
         );
       db.prepare(
-        'SELECT id, title, state, owner_url, description, created_at, updated_at, waiting_for, manual_block, depends_on FROM actions LIMIT 0',
+        'SELECT id, title, state, archived_from, owner_url, description, created_at, updated_at, waiting_for, manual_block, depends_on FROM actions LIMIT 0',
       ).all();
       db.prepare(
         'SELECT event_id, kind, action_id, created_at, old_state, new_state, old_waiting_for, new_waiting_for, changed_fields, old_owner_url, new_owner_url, old_manual_block, new_manual_block, old_depends_on, new_depends_on FROM action_events LIMIT 0',

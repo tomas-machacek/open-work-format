@@ -18,3 +18,15 @@ Feature: Discover Actions by stored ownership
     Given searchable Actions across Kitchen, a nested Outcome and the Workspace
     When I search for "návrh" under Kitchen selecting states "open,waiting"
     Then the listed titles are exactly "NÁVRH kuchyne,Invoice"
+
+  Scenario: AC2 Retrieve archived work explicitly
+    Given a standalone Action workspace
+    And a completed Action "Compare suppliers" and an open Action "Call supplier"
+    When I archive "Compare suppliers"
+    Then I can retrieve "Compare suppliers" by its original ID
+    When I search Actions for "supplier"
+    Then the listed titles are exactly "Call supplier"
+    When I search Actions for "supplier" including archived work
+    Then the listed titles are exactly "Call supplier,Compare suppliers"
+    When I list only archived Actions
+    Then the listed titles are exactly "Compare suppliers"

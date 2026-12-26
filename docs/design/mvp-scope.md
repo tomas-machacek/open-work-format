@@ -21,9 +21,11 @@ Kanban board; OWF itself does not prescribe Kanban or a particular application.
 ## 2. Application Boundary
 
 - A web interface runs in a normal browser, independently of AI conversations.
-- A CLI exposes the same operational capabilities to agents.
+- A CLI exposes shared operations to agents and also supports archival.
 - Both interfaces use shared operation logic, validation, and one authoritative
   Operational Store per Workspace.
+- [Action archival](../../tools/owf/docs/increments/0040-action-archive-cli.md) is
+  CLI-only housekeeping. The browser has no archive control or archive browser.
 - Obsidian provides Markdown reading and editing.
 - Existing AI products operate on the Workspace and invoke the CLI. The MVP
   does not implement an agent or require a particular AI product.
@@ -163,7 +165,8 @@ The MVP is usable when the following flows work end to end:
 2. Process an Inbox Item through individual operations and explicitly resolve
    it once its intended results are safely stored.
 3. Manage Actions on the board, inspect waiting or blocking reasons, and
-   complete or archive them under the agreed state rules.
+   complete them. Archive completed or cancelled Actions through the CLI,
+   refresh the board to see them disappear, then retrieve them by ID through the CLI.
 4. Open an Action's Outcome or Project in Obsidian and edit its Markdown there.
 5. Let an external agent inspect and update the same Actions through the CLI,
    then see those updates in the web interface.
@@ -196,7 +199,8 @@ of tool implementation increments. Subsequent agreed code increments may deliver
 - current instance placement and exclusively manual ordering;
 - fixed, atomic move/create behavior using shared Action and blocking rules;
 - complete runtime validation and deterministic unique placement;
-- equivalent supported operations through CLI and the web interface.
+- equivalent supported operations through CLI and the web interface, except
+  for CLI-only Action archival and archive retrieval.
 
 The existing five-state board behavior remains delivered functionality, not a
 universal restriction on future View columns. Supporting definitions edited in

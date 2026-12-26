@@ -70,6 +70,7 @@ export async function runCli(
   initialize: (title: string | undefined) => WorkspaceResult,
   create: (input: ContextInput) => CreateResult,
   createAction: (input: ActionInput) => ActionResult,
+  archiveAction: (identifier: string) => ArchivedResult,
   getAction: (identifier: string) => ActionResult,
   listActions: (input: ListActionsInput) => ListActionsResult,
   setAction: (identifier: string, input: SetActionInput) => ActionResult,
@@ -499,10 +500,26 @@ unresolved_dependencies, dependencies [{ uri, title, state, satisfied }].
         json ? JSON.stringify({ ok: true, ...result }) : renderView(result),
       );
     });
+  program
+    .command('archive')
+    .description('Archive finished work without deleting it')
+    .command('action')
+    .description(
+      'Archive a completed or cancelled Action; retrieve with get action or list actions --state archived',
+    )
+    .argument('<identifier>', 'UUID or owf:action:<UUID>')
+    .option('--json', 'Emit archived Action including archived_from')
+    .action((identifier: string, options: { json?: boolean }) => {
+      json = options.json ?? false;
+      const result = archiveAction(identifier);
+      console.log(
+        json ? JSON.stringify({ ok: true, ...result }) : renderAction(result),
+      );
+    });
   get
     .command('action')
     .description(
-      'Retrieve an Action by UUID or owf:action URI, with separate blocking and all prerequisite details',
+      'Retrieve an Action (including archived) by UUID or owf:action URI, with separate blocking and all prerequisite details',
     )
     .argument(
       '<identifier>',
@@ -539,9 +556,7 @@ unresolved_dependencies, dependencies [{ uri, title, state, satisfied }].
     });
   list
     .command('actions')
-    .description(
-      'List all Actions in the current Workspace, regardless of working directory',
-    )
+    .description('List non-archived Actions regardless of working directory')
     .option(
       '--owner <url>',
       'Match the exact direct owner URL; / selects Workspace-owned Actions',
@@ -560,8 +575,13 @@ unresolved_dependencies, dependencies [{ uri, title, state, satisfied }].
       once('--search'),
     )
     .option(
+      '--include-archived',
+      'Include all six states; incompatible with --state',
+      onceFlag('--include-archived'),
+    )
+    .option(
       '--state <state>',
-      'open, in_progress, waiting, completed, cancelled; repeat for any state, combined with owner',
+      'open, in_progress, waiting, completed, cancelled, archived; repeat for any state, combined with owner',
       (value: string, previous: string[] = []) => [...previous, value],
     )
     .action((options: unknown) => {
@@ -576,7 +596,7 @@ unresolved_dependencies, dependencies [{ uri, title, state, satisfied }].
             : result.result.actions
                 .map(
                   (action) =>
-                    `Title: ${action.title}\nID: ${action.id}\nState: ${action.state}\n${renderBlocking(action)}\nOwner: ${action.owner.url}${action.waiting_for === undefined ? '' : `\nWaiting for: ${action.waiting_for}`}`,
+                    `Title: ${action.title}\nID: ${action.id}\n${renderState(action)}\n${renderBlocking(action)}\nOwner: ${action.owner.url}${action.waiting_for === undefined ? '' : `\nWaiting for: ${action.waiting_for}`}`,
                 )
                 .join('\n\n'),
       );
@@ -729,25 +749,28 @@ unresolved_dependencies, dependencies [{ uri, title, state, satisfied }].
         ? error.code
         : error instanceof CommanderError
           ? 'INVALID_ARGUMENT'
-          : operationalArgs[0] === 'delete' && operationalArgs[1] === 'action'
-            ? 'ACTION_DELETE_FAILED'
-            : operationalArgs[0] === 'delete' && operationalArgs[1] === 'view'
-              ? 'VIEW_DELETE_FAILED'
-              : operationalArgs[0] === 'set' && operationalArgs[1] === 'action'
-                ? 'ACTION_UPDATE_FAILED'
-                : operationalArgs[0] === 'create' &&
+          : operationalArgs[0] === 'archive'
+            ? 'ACTION_UPDATE_FAILED'
+            : operationalArgs[0] === 'delete' && operationalArgs[1] === 'action'
+              ? 'ACTION_DELETE_FAILED'
+              : operationalArgs[0] === 'delete' && operationalArgs[1] === 'view'
+                ? 'VIEW_DELETE_FAILED'
+                : operationalArgs[0] === 'set' &&
                     operationalArgs[1] === 'action'
-                  ? 'ACTION_CREATE_FAILED'
-                  : (operationalArgs[0] === 'get' &&
-                        operationalArgs[1] === 'action') ||
-                      (operationalArgs[0] === 'list' &&
-                        operationalArgs[1] === 'actions')
-                    ? 'ACTION_READ_FAILED'
-                    : operationalArgs[0] === 'create'
-                      ? 'CREATION_FAILED'
-                      : operationalArgs[0] === 'serve'
-                        ? 'SERVER_START_FAILED'
-                        : 'INITIALIZATION_FAILED';
+                  ? 'ACTION_UPDATE_FAILED'
+                  : operationalArgs[0] === 'create' &&
+                      operationalArgs[1] === 'action'
+                    ? 'ACTION_CREATE_FAILED'
+                    : (operationalArgs[0] === 'get' &&
+                          operationalArgs[1] === 'action') ||
+                        (operationalArgs[0] === 'list' &&
+                          operationalArgs[1] === 'actions')
+                      ? 'ACTION_READ_FAILED'
+                      : operationalArgs[0] === 'create'
+                        ? 'CREATION_FAILED'
+                        : operationalArgs[0] === 'serve'
+                          ? 'SERVER_START_FAILED'
+                          : 'INITIALIZATION_FAILED';
     const message = error instanceof Error ? error.message : String(error);
     if (json)
       console.log(JSON.stringify({ ok: false, error: { code, message } }));
@@ -798,12 +821,23 @@ function renderView(result: ViewResult): string {
   );
 }
 
-function renderAction(result: ActionResult): string {
-  const { action } = result.result;
-  return `${result.result.status} action\nTitle: ${action.title}\nID: ${action.id}\nURI: ${result.result.uri}\nState: ${action.state}\n${renderBlocking(action)}\nOwner: ${action.owner.url}${action.waiting_for === undefined ? '' : `\nWaiting for: ${action.waiting_for}`}\n${action.blocking.dependencies.length === 0 ? 'Dependencies: none' : `Dependencies:\n${action.blocking.dependencies.map((target) => `  ${target.uri} | ${target.title} | ${target.state} | ${target.satisfied ? 'satisfied' : 'unresolved'}`).join('\n')}`}\nDescription: ${action.description ?? '(none)'}\nCreated: ${action.created_at}\nUpdated: ${action.updated_at}\nRoot: ${result.result.root}`;
+function renderState(
+  action: ListActionsResult['result']['actions'][number],
+): string {
+  return `State: ${action.state}${action.archived_from ? `\nArchived from: ${action.archived_from}` : ''}`;
 }
 
-function renderBlocking(action: ActionProjection): string {
+type ArchivedResult = ReturnType<
+  typeof import('../../application/actions/index.js').archiveAction
+>;
+function renderAction(result: ActionResult | ArchivedResult): string {
+  const { action } = result.result;
+  return `${result.result.status} action\nTitle: ${action.title}\nID: ${action.id}\nURI: ${result.result.uri}\n${renderState(action)}\n${renderBlocking(action)}\nOwner: ${action.owner.url}${action.waiting_for === undefined ? '' : `\nWaiting for: ${action.waiting_for}`}\n${action.blocking.dependencies.length === 0 ? 'Dependencies: none' : `Dependencies:\n${action.blocking.dependencies.map((target) => `  ${target.uri} | ${target.title} | ${target.state}${target.archived_from ? ' (from ' + target.archived_from + ')' : ''} | ${target.satisfied ? 'satisfied' : 'unresolved'}`).join('\n')}`}\nDescription: ${action.description ?? '(none)'}\nCreated: ${action.created_at}\nUpdated: ${action.updated_at}\nRoot: ${result.result.root}`;
+}
+
+function renderBlocking(
+  action: Pick<ActionProjection, 'blocking' | 'manual_block'>,
+): string {
   const { blocking } = action;
   const reasons = [
     ...(blocking.manual ? ['manual'] : []),

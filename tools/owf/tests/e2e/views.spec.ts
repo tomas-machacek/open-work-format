@@ -340,6 +340,45 @@ for (const width of [1440, 390]) {
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(
         longTitle,
       );
+      const finished = parseAction(
+        run(
+          'create',
+          'action',
+          '--title',
+          'Finished',
+          '--state',
+          'completed',
+          '--json',
+        ),
+      );
+      const refresh = page.getByRole('button', {
+        name: 'Refresh',
+        exact: true,
+      });
+      await refresh.click();
+      const finishedCard = page.locator(`[data-action-id="${finished.id}"]`);
+      await expect(finishedCard).toBeVisible();
+      run('archive', 'action', finished.id);
+      if (width === 1440) {
+        await finishedCard.focus();
+        await page.keyboard.press('Space');
+        await expect(
+          page.getByLabel('Done: position 1', { exact: true }),
+        ).toHaveAttribute('class', /activeSlot/);
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('Space');
+        await expect(page.getByRole('alert')).toBeVisible();
+      }
+      await refresh.click();
+      await expect(finishedCard).toHaveCount(0);
+      await expect(board.getByRole('heading', { level: 2 })).toHaveCount(5);
+      await expect(page.getByRole('button', { name: /archive/i })).toHaveCount(
+        0,
+      );
+      expect(
+        JSON.parse(run('get', 'action', finished.id, '--json')),
+      ).toMatchObject({ result: { action: { state: 'archived' } } });
       await page.reload();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(
         'Default Kanban',

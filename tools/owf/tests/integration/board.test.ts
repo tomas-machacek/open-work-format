@@ -191,10 +191,14 @@ test('HTTP preserves CLI blocking fields, rejects stale sources and checks curre
   const target = createAction(root, { title: 'Target', state: 'completed' })
     .result.action;
   const original = createAction(root, { title: 'Source' }).result.action;
-  let source = setAction(root, original.id, {
-    addDependency: [target.id],
-    manualBlock: 'Access',
-  }).result.action;
+  let source: ReturnType<typeof getAction>['result']['action'] = setAction(
+    root,
+    original.id,
+    {
+      addDependency: [target.id],
+      manualBlock: 'Access',
+    },
+  ).result.action;
   const server = createBoardServer(
     () => listActions(root),
     resolve('dist/web'),
@@ -202,7 +206,10 @@ test('HTTP preserves CLI blocking fields, rejects stale sources and checks curre
     (id, input) => setAction(root, id, { state: input.state }, input.expected),
     (id, { expected, ...input }) => setAction(root, id, input, expected),
   );
-  const state = (expected: typeof original, value: string) =>
+  const state = (
+    expected: ReturnType<typeof getAction>['result']['action'],
+    value: string,
+  ) =>
     server.inject({
       method: 'PATCH',
       url: `/api/actions/${source.id}/state`,

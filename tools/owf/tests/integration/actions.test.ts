@@ -370,6 +370,9 @@ test('set distinguishes missing Action, unreadable row and missing store without
 
 test.each([
   "state = 'archived'",
+  "state = 'archived', archived_from = 'open'",
+  "state = 'archived', archived_from = 'completed', manual_block = 'invalid'",
+  "archived_from = 'cancelled'",
   "waiting_for = 'invalid outside waiting'",
   "state = 'waiting', waiting_for = char(9)",
 ])(
@@ -467,7 +470,7 @@ test.each(['action', 'event', 'commit'])(
   },
 );
 
-test.each(['1', '2', '3', '4', '5', '99'])(
+test.each(['1', '2', '3', '4', '5', '10', '99'])(
   'schema %s rejected without writes by init and all create/get operations',
   (version) => {
     const { root, store } = workspace();
@@ -1054,5 +1057,41 @@ test.each(['missing', 'unsupported', 'corrupt'])(
       expect.objectContaining({ code }),
     );
     expect(snapshot(root)).toEqual(before);
+  },
+);
+
+test.each(['completed', 'cancelled'])(
+  'schema 11 persists archived %s prerequisites and archive events',
+  (source) => {
+    const { root, store } = workspace();
+    const { id } = createAction(root, { title: 'Source' }).result.action;
+    const dependent = createAction(root, { title: 'Dependent' }).result.action;
+    expect(rows(store, 'owf_metadata')).toContainEqual({
+      key: 'schema_version',
+      value: '11',
+    });
+    for (const assignment of [
+      "state='archived', archived_from=NULL",
+      "state='archived', archived_from='waiting'",
+      "archived_from='completed'",
+    ])
+      expect(() => sql(store, 'UPDATE actions SET ' + assignment)).toThrow(
+        /CHECK constraint/,
+      );
+    sql(
+      store,
+      `UPDATE actions SET state='archived', archived_from='${source}' WHERE id='${id}';
+ UPDATE actions SET depends_on='["owf:action:${id}"]' WHERE id='${dependent.id}';
+ INSERT INTO action_events(kind,action_id,created_at,old_state,new_state) SELECT 'action.archived',id,updated_at,archived_from,state FROM actions WHERE id='${id}'`,
+    );
+    expect(
+      getAction(root, dependent.id).result.action.blocking.dependencies,
+    ).toMatchObject([
+      {
+        state: 'archived',
+        archived_from: source,
+        satisfied: source === 'completed',
+      },
+    ]);
   },
 );

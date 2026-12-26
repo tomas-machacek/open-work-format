@@ -1,6 +1,6 @@
 # 0040 — Archive Actions through the CLI
 
-> Status: reviewed
+> Status: completed
 > Description: Remove finished Actions from everyday lists and boards while keeping them retrievable and preserving dependency meaning.
 > Depends on: [0017](0017-action-blocking-cli.md), [0024](0024-view-order-cli.md) and [0027](0027-delete-action-view-cli.md).
 
@@ -105,56 +105,11 @@ parity wording and scenario with the CLI-only decision during implementation.
 
 ## Acceptance criteria
 
-Replace these drafts with links to canonical feature scenarios at implementation.
-
-```gherkin
-Feature: Archive finished Actions
-  Scenario Outline: AC1 Preserve the outcome of a prerequisite
-    Given "Review" depends on a <state> Action "Draft"
-    When I archive "Draft"
-    Then "Draft" is archived from <state> with its identity and content intact
-    And "Review" still depends on "Draft"
-    And the prerequisite is <result>
-
-    Examples:
-      | state     | result      |
-      | completed | satisfied   |
-      | cancelled | unsatisfied |
-
-  Scenario: AC2 Retrieve archived work explicitly
-    Given a completed Action "Compare suppliers" and an open Action "Call supplier"
-    When I archive "Compare suppliers"
-    Then a normal search for "supplier" finds only "Call supplier"
-    And the same search including archived work finds both Actions
-    And listing archived work finds only "Compare suppliers"
-    And I can retrieve "Compare suppliers" by its original ID
-
-  Scenario: AC3 Preserve board organization
-    Given a cancelled Action placed between two cards in each of two Views
-    When I archive that Action
-    Then it is absent from Default Kanban and both Views
-    And each View keeps its remaining cards in their previous relative order
-
-  Scenario Outline: AC4 Reject an invalid archive
-    Given an Action in state <state>
-    When I attempt to archive it
-    Then I receive an explanation of the invalid transition
-    And the Action, View organization and event history are unchanged
-
-    Examples:
-      | state       |
-      | open        |
-      | in_progress |
-      | waiting     |
-      | archived    |
-
-  Scenario: AC5 Leave no partial archive
-    Given a completed Action with a saved position in a View
-    When recording the archive event fails during archival
-    Then the Action remains completed in its original position
-    And the event history is unchanged
-```
-
+- [AC1 — Preserve prerequisite outcomes](../../tests/acceptance/features/action-blocking.feature#L44)
+- [AC2 — Retrieve archived work explicitly](../../tests/acceptance/features/action-list.feature#L22)
+- [AC3 — Preserve board organization](../../tests/acceptance/features/action-archive.feature#L2)
+- [AC4 — Reject invalid archival](../../tests/acceptance/features/action-archive.feature#L8)
+- [AC5 — Roll back event failure](../../tests/acceptance/features/action-archive.feature#L21)
 - **AC6 — Interfaces.** Both selector forms, output formats, filter combinations,
   exit codes and guidance follow the CLI contract. No other write path can
   archive or reopen an Action. Web refresh and dependency details remain usable.
@@ -180,4 +135,33 @@ Feature: Archive finished Actions
 Manual trial in a disposable new Workspace: run
 `owf create action --title "Compare suppliers" --state completed`, copy its ID
 and archive it once using the first example. Compare default and archived
-lists, retrieve it by URI, refresh the board and retry archival to see rejection.
+lists, retrieve it by URI, refresh the board and retry archival to see rejection.\n
+
+## Delivery and independent review
+
+Reviewed the nine implementation commits ending at 4520eee against AC1–7.
+The domain owns disposition and satisfaction; the application coordinates
+through ports. SQLite validates the full graph before filtering and reads under
+the writer lock before committing Action, placement, order and history together.
+No HTTP archive operation or browser control was added.
+
+- AC1–2: both prerequisite outcomes and link directions survive; default,
+  inclusive and archived searches and original-ID lookup agree.
+- AC3–5: two Views retain opposite survivor orders. Invalid transitions and
+  injected Action, View event and rank failures leave snapshots unchanged.
+- AC6: built CLI tests cover selectors, formats, filters and exit codes.
+  Browser tests cover both refresh paths, stale writes and dependency removal.
+- AC7: schema 11 persists across processes. Constraints and read validation
+  reject bad dispositions; schema 10 rejection includes repeat initialization.
+
+Windows, Node 24.21.0: ran full `npm run verify` as required for final
+integration evidence (exit 0; 325 integration tests, 53 scenarios, 96 CLI
+and 36 browser tests). In the disposable trial above, after retrying initial
+navigation once the server was ready, UUID archival emptied the default list.
+Archived listing and URI lookup showed the same ID and completed disposition.
+Chromium Refresh removed the visible card; repeat archival explained the
+allowed states and exited 1.
+
+No unresolved findings or contract deviations requiring approval. The agreed
+CLI-only parity exception and schema break stand; no migration or release
+was tested or delivered.

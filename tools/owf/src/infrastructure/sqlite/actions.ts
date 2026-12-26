@@ -1,7 +1,12 @@
 import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { ActionRepository } from '../../application/ports/index.js';
-import { projectAction, type Action } from '../../domain/actions/index.js';
+import {
+  projectAction,
+  actionStates,
+  type Action,
+  type PersistedAction,
+} from '../../domain/actions/index.js';
 import { WorkspaceError } from '../../domain/workspaces/index.js';
 import {
   readViews,
@@ -10,7 +15,60 @@ import {
   writePlacements,
   writeOrder,
 } from './views.js';
-import { readActions } from './actions-read.js';
+import { readActions, isUnarchived } from './actions-read.js';
+
+function withActionWriter<T>(
+  path: string,
+  id: string,
+  write: (
+    db: DatabaseSync,
+    current: PersistedAction,
+    byId: Map<string, PersistedAction>,
+  ) => T,
+): T {
+  let db: DatabaseSync | undefined;
+  try {
+    if (!statSync(path).isFile()) throw new Error('Missing store');
+    // Open an existing file only; BEGIN IMMEDIATE serializes writers before reading.
+    db = new DatabaseSync(path);
+    db.exec(
+      'PRAGMA busy_timeout = 1000; PRAGMA foreign_keys = ON; BEGIN IMMEDIATE',
+    );
+    const version = db
+      .prepare("SELECT value FROM owf_metadata WHERE key = 'schema_version'")
+      .get()?.value;
+    if (version !== '11')
+      throw new WorkspaceError(
+        'UNSUPPORTED_STORE_VERSION',
+        `Unsupported store schema ${String(version)}: ${path}`,
+      );
+    const byId = readActions(db);
+    const current = byId.get(id);
+    if (!current)
+      throw new WorkspaceError(
+        'ACTION_NOT_FOUND',
+        'No Action with that ID exists in this Workspace.',
+      );
+    const result = write(db, current, byId);
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    if (error instanceof WorkspaceError) throw error;
+    throw new WorkspaceError(
+      'ACTION_UPDATE_FAILED',
+      'Could not save the Action and its event. Check store access or concurrent writes and retry.',
+    );
+  } finally {
+    // Closing rolls back writes after update, event or COMMIT failure.
+    db?.close();
+  }
+}
+
+function viewActions(byId: ReadonlyMap<string, PersistedAction>) {
+  return [...byId.values()]
+    .filter(isUnarchived)
+    .map((action) => projectAction(action, (id) => byId.get(id)));
+}
 
 export const actionRepository: ActionRepository = {
   delete(path, id, time, validate, cleanup) {
@@ -24,7 +82,7 @@ export const actionRepository: ActionRepository = {
       const version = db
         .prepare("SELECT value FROM owf_metadata WHERE key = 'schema_version'")
         .get()?.value;
-      if (version !== '10')
+      if (version !== '11')
         throw new WorkspaceError(
           'UNSUPPORTED_STORE_VERSION',
           `Unsupported store schema ${String(version)}: ${path}`,
@@ -67,37 +125,18 @@ export const actionRepository: ActionRepository = {
     }
   },
   update(path, id, change, organizationChange, eventTime) {
-    let db: DatabaseSync | undefined;
-    try {
-      if (!statSync(path).isFile()) throw new Error('Missing store');
-      // Open an existing file only; BEGIN IMMEDIATE serializes writers before reading.
-      db = new DatabaseSync(path);
-      db.exec(
-        'PRAGMA busy_timeout = 1000; PRAGMA foreign_keys = ON; BEGIN IMMEDIATE',
-      );
-      const version = db
-        .prepare("SELECT value FROM owf_metadata WHERE key = 'schema_version'")
-        .get()?.value;
-      if (version !== '10')
-        throw new WorkspaceError(
-          'UNSUPPORTED_STORE_VERSION',
-          `Unsupported store schema ${String(version)}: ${path}`,
-        );
-      const byId = readActions(db);
-      const current = byId.get(id);
-      if (!current)
-        throw new WorkspaceError(
-          'ACTION_NOT_FOUND',
-          'No Action with that ID exists in this Workspace.',
-        );
+    return withActionWriter(path, id, (db, current, byId) => {
       const snapshot = {
-        actions: [...byId.values()].map((action) =>
-          projectAction(action, (targetId) => byId.get(targetId)),
-        ),
+        actions: viewActions(byId),
         views: readViews(db),
         placements: readPlacements(db),
         order: readOrder(db),
       };
+      if (!isUnarchived(current))
+        throw new WorkspaceError(
+          'ACTION_UPDATE_FAILED',
+          'Cannot edit an archived Action.',
+        );
       const action = change(
         current,
         (targetId) => byId.get(targetId),
@@ -203,12 +242,7 @@ export const actionRepository: ActionRepository = {
       const projected = projectAction(changed ? action : current, (targetId) =>
         byId.get(targetId),
       );
-      const organization = organizationChange?.(
-        snapshot,
-        [...byId.values()].map((candidate) =>
-          projectAction(candidate, (targetId) => byId.get(targetId)),
-        ),
-      );
+      const organization = organizationChange?.(snapshot, viewActions(byId));
       const placementChanged =
         organization === undefined
           ? false
@@ -227,21 +261,52 @@ export const actionRepository: ActionRepository = {
               organization.order,
               eventTime ?? action.updated_at,
             );
-      db.exec('COMMIT');
       return {
         action: projected,
         changed: changed || placementChanged || orderChanged,
       };
-    } catch (error) {
-      if (error instanceof WorkspaceError) throw error;
-      throw new WorkspaceError(
-        'ACTION_UPDATE_FAILED',
-        'Could not save the Action and its event. Check store access or concurrent writes and retry.',
+    });
+  },
+  archive(path, id, transition, reconcile) {
+    return withActionWriter(path, id, (db, current, byId) => {
+      const action = transition(current);
+      const snapshot = {
+        actions: viewActions(byId),
+        views: readViews(db),
+        placements: readPlacements(db),
+        order: readOrder(db),
+      };
+      byId.set(id, action);
+      const projected = projectAction(action, (target) => byId.get(target));
+      const organization = reconcile(snapshot, viewActions(byId));
+      const written = db
+        .prepare(
+          'UPDATE actions SET state=?, archived_from=?, updated_at=? WHERE id=?',
+        )
+        .run(action.state, current.state, action.updated_at, id);
+      if (written.changes !== 1)
+        throw new WorkspaceError(
+          'ACTION_CONFLICT',
+          'The Action changed concurrently. Read it again and retry.',
+        );
+      db.prepare(
+        'INSERT INTO action_events (kind,action_id,created_at,old_state,new_state) VALUES (?,?,?,?,?)',
+      ).run(
+        'action.archived',
+        id,
+        action.updated_at,
+        current.state,
+        action.state,
       );
-    } finally {
-      // Closing rolls back writes after update, event or COMMIT failure.
-      db?.close();
-    }
+      writePlacements(
+        db,
+        snapshot.placements,
+        organization.placements,
+        action.updated_at,
+      );
+      writeOrder(db, snapshot.order, organization.order, action.updated_at);
+      return projected;
+    });
   },
   list(path, filter) {
     let db: DatabaseSync | undefined;
@@ -256,8 +321,9 @@ export const actionRepository: ActionRepository = {
               (filter.recursive
                 ? action.owner.url.startsWith(filter.owner)
                 : action.owner.url === filter.owner)) &&
-            (filter?.states === undefined ||
-              filter.states.includes(action.state)),
+            (filter?.states ?? actionStates).some(
+              (state) => state === action.state,
+            ),
         )
         .map((action) => projectAction(action, (id) => byId.get(id)));
     } catch (error) {
@@ -283,9 +349,7 @@ export const actionRepository: ActionRepository = {
       const byId =
         views.length === 0 ? new Map<string, Action>() : readActions(db);
       const snapshot = {
-        actions: [...byId.values()].map((candidate) =>
-          projectAction(candidate, (id) => byId.get(id)),
-        ),
+        actions: viewActions(byId),
         views,
         placements: readPlacements(db),
         order: readOrder(db),
@@ -314,12 +378,7 @@ export const actionRepository: ActionRepository = {
         action.waiting_for ?? null,
       );
       byId.set(action.id, action);
-      const organization = organizationChange?.(
-        snapshot,
-        [...byId.values()].map((candidate) =>
-          projectAction(candidate, (id) => byId.get(id)),
-        ),
-      );
+      const organization = organizationChange?.(snapshot, viewActions(byId));
       if (organization) {
         writePlacements(
           db,

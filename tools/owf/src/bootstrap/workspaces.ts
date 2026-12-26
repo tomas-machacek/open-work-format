@@ -21,6 +21,7 @@ import { actionRepository } from '../infrastructure/sqlite/index.js';
 import {
   createAction as createActionUseCase,
   createActionInView as createActionInViewUseCase,
+  archiveAction as archiveActionUseCase,
   deleteAction as deleteActionUseCase,
   getAction as getActionUseCase,
   listActions as listActionsUseCase,
@@ -107,6 +108,8 @@ export const createAction = (root: string, input: ActionInput) =>
   createActionUseCase(root, input, actionPorts);
 export const getAction = (root: string, identifier: string) =>
   getActionUseCase(root, identifier, actionPorts);
+export const archiveAction = (root: string, identifier: string) =>
+  archiveActionUseCase(root, identifier, actionPorts);
 export const deleteAction = (root: string, identifier: string) =>
   deleteActionUseCase(root, identifier, actionPorts);
 export const listActions = (root: string, input: ListActionsInput = {}) =>

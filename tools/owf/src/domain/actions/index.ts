@@ -12,10 +12,11 @@ export interface ActionInput {
   description?: string | undefined;
   owner?: string | undefined;
 }
-export interface Action {
+export interface Action<State extends PersistedActionState = ActionState> {
   id: string;
   title: string;
-  state: ActionState;
+  state: State;
+  archived_from?: ActionDisposition;
   waiting_for?: string;
   manual_block?: string;
   depends_on?: string[];
@@ -26,8 +27,8 @@ export interface Action {
 }
 
 export function validateActionDeletion(
-  target: Action,
-  actions: readonly Action[],
+  target: PersistedAction,
+  actions: readonly PersistedAction[],
 ): void {
   const referring = actions
     .filter(
@@ -53,6 +54,54 @@ export const actionStates = [
   'cancelled',
 ] as const;
 export type ActionState = (typeof actionStates)[number];
+export const persistedActionStates = [...actionStates, 'archived'] as const;
+export type PersistedActionState = (typeof persistedActionStates)[number];
+export type PersistedAction = Action<PersistedActionState>;
+export type ActionDisposition = 'completed' | 'cancelled';
+
+export function validateActionDisposition(action: {
+  state: PersistedActionState;
+  archived_from?: unknown;
+}): void {
+  if (
+    action.state === 'archived'
+      ? action.archived_from !== 'completed' &&
+        action.archived_from !== 'cancelled'
+      : action.archived_from !== undefined
+  )
+    throw new WorkspaceError(
+      'ACTION_READ_FAILED',
+      'Only archived Actions must have archived_from set to completed or cancelled.',
+    );
+}
+
+function requireWritable(action: PersistedAction): asserts action is Action {
+  validateActionDisposition(action);
+  if (action.state === 'archived')
+    throw new WorkspaceError(
+      'ACTION_UPDATE_FAILED',
+      'Cannot edit an archived Action.',
+    );
+}
+
+export function archiveAction(
+  action: PersistedAction,
+  time: string,
+): Action<'archived'> & { archived_from: ActionDisposition } {
+  validateActionDisposition(action);
+  if (action.state !== 'completed' && action.state !== 'cancelled')
+    throw new WorkspaceError(
+      'ACTION_UPDATE_FAILED',
+      `Cannot archive Action in state ${action.state}. Only completed or cancelled Actions can be archived.`,
+    );
+  return {
+    ...action,
+    state: 'archived',
+    archived_from: action.state,
+    updated_at: revisionTime(action, time),
+  };
+}
+
 export interface SetActionInput {
   manualBlock?: string | undefined;
   clearManualBlock?: boolean | undefined;
@@ -91,10 +140,11 @@ export function validateStateRequest(input: {
   return state;
 }
 export function changeActionState(
-  action: Action,
+  action: PersistedAction,
   input: { state: string; waitingFor?: string | undefined },
   time: string,
 ): Action {
+  requireWritable(action);
   const state = validateStateRequest(input);
   if (
     action.manual_block !== undefined &&
@@ -183,11 +233,12 @@ export function validateEditRequest(input: SetActionInput): void {
 }
 
 export function editAction(
-  action: Action,
+  action: PersistedAction,
   input: SetActionInput,
   time: string,
   owner?: string,
 ): Action {
+  requireWritable(action);
   validateEditRequest(input);
   const state =
     input.state === undefined ? action.state : actionState(input.state);
@@ -236,26 +287,12 @@ export function editAction(
       JSON.stringify([...(action.depends_on ?? [])].sort())
   )
     return action;
-  // eslint-disable-next-line no-restricted-globals -- Parse supplied timestamps only.
-  if (Date.parse(time) < Date.parse(action.created_at))
-    throw new WorkspaceError(
-      'ACTION_UPDATE_FAILED',
-      'Current time precedes Action creation. Check the system clock and retry.',
-    );
-  // A distinct revision timestamp also invalidates an old board snapshot when
-  // the CLI edit and board read happen within the same clock millisecond.
-  /* eslint-disable no-restricted-globals -- Parse supplied values and derive a revision timestamp; do not read the clock. */
-  const nextTime =
-    Date.parse(time) <= Date.parse(action.updated_at)
-      ? new Date(Date.parse(action.updated_at) + 1).toISOString()
-      : time;
-  /* eslint-enable no-restricted-globals */
   const edited = {
     ...action,
     title,
     state,
     owner: { url: ownerUrl },
-    updated_at: nextTime,
+    updated_at: revisionTime(action, time),
     depends_on: dependsOn,
   };
   delete edited.waiting_for;
@@ -265,6 +302,22 @@ export function editAction(
   if (reason !== undefined) edited.waiting_for = reason;
   if (description !== undefined) edited.description = description;
   return edited;
+}
+
+function revisionTime(action: PersistedAction, time: string): string {
+  // eslint-disable-next-line no-restricted-globals -- Parse supplied timestamps only.
+  if (Date.parse(time) < Date.parse(action.created_at))
+    throw new WorkspaceError(
+      'ACTION_UPDATE_FAILED',
+      'Current time precedes Action creation. Check the system clock and retry.',
+    );
+  // A distinct revision timestamp also invalidates an old board snapshot when
+  // the CLI edit and board read happen within the same clock millisecond.
+  /* eslint-disable no-restricted-globals -- Parse supplied values and derive a revision timestamp; do not read the clock. */
+  return Date.parse(time) <= Date.parse(action.updated_at)
+    ? new Date(Date.parse(action.updated_at) + 1).toISOString()
+    : time;
+  /* eslint-enable no-restricted-globals */
 }
 
 export function actionId(value: string): string {
@@ -357,20 +410,24 @@ export interface Blocking {
   dependencies: {
     uri: string;
     title: string;
-    state: ActionState;
+    state: PersistedActionState;
+    archived_from?: ActionDisposition;
     satisfied: boolean;
   }[];
 }
-export interface ActionProjection extends Action {
+export interface ActionProjection<
+  State extends PersistedActionState = ActionState,
+> extends Action<State> {
   depends_on: string[];
   blocking: Blocking;
 }
 
 // Only direct target disposition matters, including in cycles. No recursive evaluation.
-export function projectAction(
-  action: Action,
-  target: (id: string) => Action | undefined,
-): ActionProjection {
+export function projectAction<State extends PersistedActionState>(
+  action: Action<State>,
+  target: (id: string) => PersistedAction | undefined,
+): ActionProjection<State> {
+  validateActionDisposition(action);
   const depends_on = [...(action.depends_on ?? [])].sort();
   const dependencies = depends_on.map((uri) => {
     const prerequisite = target(actionId(uri));
@@ -379,11 +436,16 @@ export function projectAction(
         'ACTION_READ_FAILED',
         `Missing prerequisite: ${uri}. Check store integrity.`,
       );
+    validateActionDisposition(prerequisite);
     return {
       uri,
       title: prerequisite.title,
       state: prerequisite.state,
-      satisfied: prerequisite.state === 'completed',
+      ...(prerequisite.state === 'archived'
+        ? { archived_from: prerequisite.archived_from }
+        : {}),
+      satisfied:
+        (prerequisite.archived_from ?? prerequisite.state) === 'completed',
     };
   });
   const unresolved_dependencies = dependencies
