@@ -112,7 +112,9 @@ export function reconcilePlacements(
         });
       }
       const continuing = recordViewOrder(view.id, before).filter(
-        (row) => !(crossColumn && row.action_id === actionIdValue),
+        (row) =>
+          row.action_id !== actionIdValue ||
+          (!crossColumn && newState !== undefined),
       );
       const final = evaluateView(definition, after, retained, continuing);
       if (selected)

@@ -1,4 +1,5 @@
 import {
+  archiveAction as archive,
   validateActionDeletion,
   projectAction,
   validateCompletion,
@@ -110,6 +111,32 @@ export interface DeleteActionResult {
   };
   warnings: [];
 }
+export function archiveAction(
+  start: string,
+  identifier: string,
+  ports: ActionPorts,
+) {
+  const id = actionId(identifier);
+  const { root, store } = workspace(start, ports);
+  const action = ports.actions.archive(
+    store,
+    id,
+    (current) => archive(current, ports.now()),
+    (snapshot, after) =>
+      reconcilePlacements(root, id, snapshot, after, ports.definitions),
+  );
+  return {
+    result: {
+      status: 'archived',
+      type: 'action',
+      root,
+      uri: `owf:action:${id}`,
+      action,
+    },
+    warnings: [],
+  } as const;
+}
+
 export function deleteAction(
   start: string,
   identifier: string,

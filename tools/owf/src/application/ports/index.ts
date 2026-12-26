@@ -29,11 +29,18 @@ export interface ViewPorts extends WorkspacePorts {
 }
 import type {
   Action,
+  PersistedAction,
   ActionState,
   ActionProjection,
 } from '../../domain/actions/index.js';
 
 export interface ActionRepository {
+  archive(
+    path: string,
+    id: string,
+    transition: (current: PersistedAction) => Action<'archived'>,
+    reconcile: ViewOrganizationChange,
+  ): ActionProjection<'archived'>;
   delete(
     path: string,
     id: string,

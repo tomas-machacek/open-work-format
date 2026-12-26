@@ -1,5 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import {
+  mkdirSync,
+  copyFileSync,
   writeFileSync,
   readFileSync,
   existsSync,
@@ -7,7 +9,16 @@ import {
   renameSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { create, initialize } from '../../src/bootstrap/workspaces.js';
+import { DatabaseSync } from 'node:sqlite';
+import { semanticSnapshot } from '../support/store-snapshot.js';
+import {
+  archiveAction,
+  createView,
+  createAction,
+  moveAction,
+  create,
+  initialize,
+} from '../../src/bootstrap/workspaces.js';
 import { cleanup, temporaryDirectory } from '../support/workspace.js';
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -102,4 +113,50 @@ test('foreign temporary log file is preserved and reported as warning', () => {
   ).toBe('LOG_WRITE_FAILED');
   expect(readFileSync(log, 'utf8')).toBe(history);
   expect(readFileSync(join(root, '.owf-log.tmp'), 'utf8')).toBe('Foreign');
+});
+test.each([
+  'action_events',
+  'view_events',
+  'view_order',
+  'validation',
+  'invalid',
+])('archive rolls back all records and history on %s failure', (failure) => {
+  const root = temporaryDirectory();
+  roots.push(root);
+  const { store } = initialize(root, 'Work');
+  mkdirSync(join(root, '_views'));
+  const file = join(root, '_views', 'board.md');
+  copyFileSync(
+    new URL('../../docs/examples/work-board.md', import.meta.url),
+    file,
+  );
+  const view = createView(root, {
+    title: 'Work',
+    definition: '/_views/board.md',
+  }).result.view.id;
+  const { id } = createAction(root, { title: 'Draft' }).result.action;
+  moveAction(root, id, { view, column: 'todo' });
+  if (failure !== 'invalid') moveAction(root, id, { view, column: 'done' });
+  if (failure === 'validation') writeFileSync(file, 'broken');
+  else if (failure !== 'invalid') {
+    const db = new DatabaseSync(store);
+    try {
+      const operation = failure === 'view_order' ? 'DELETE' : 'INSERT';
+      db.exec(
+        `CREATE TRIGGER fail_archive BEFORE ${operation} ON ${failure} BEGIN SELECT RAISE(ABORT,'injected failure'); END`,
+      );
+    } finally {
+      db.close();
+    }
+  }
+  const before = semanticSnapshot(root, store);
+  expect(() => archiveAction(root, id)).toThrow(
+    expect.objectContaining({
+      code:
+        failure === 'validation'
+          ? 'INVALID_VIEW_DEFINITION'
+          : 'ACTION_UPDATE_FAILED',
+    }),
+  );
+  expect(semanticSnapshot(root, store)).toEqual(before);
 });
