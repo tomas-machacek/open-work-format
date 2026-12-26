@@ -808,6 +808,81 @@ test('edit a Waiting Action in detail and still move its card by dragging', asyn
       .result.action;
     expect(moved.state).toBe('completed');
     expect(moved.waiting_for).toBeUndefined();
+    const finish = (state: string) =>
+      z
+        .object({ result: z.object({ action: boardAction }) })
+        .parse(
+          JSON.parse(
+            run(
+              'create',
+              'action',
+              '--title',
+              state,
+              '--state',
+              state,
+              '--json',
+            ),
+          ),
+        ).result.action;
+    const done = finish('completed');
+    const cancelled = finish('cancelled');
+    run(
+      'set',
+      'action',
+      created.id,
+      '--add-dependency',
+      done.id,
+      '--add-dependency',
+      cancelled.id,
+    );
+    const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+    await refresh.click();
+    const card = (id: string) => page.locator(`[data-action-id="${id}"]`);
+    await expect(card(done.id)).toBeVisible();
+    await expect(card(cancelled.id)).toBeVisible();
+    await card(done.id).click();
+    await detail.getByLabel('Title', { exact: true }).fill('Stale edit');
+    run('archive', 'action', done.id);
+    run('archive', 'action', cancelled.id);
+    await detail.getByRole('button', { name: 'Save changes' }).click();
+    await expect(detail.getByRole('alert')).toContainText(
+      'Unable to update Action',
+    );
+    await detail.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await detail.getByRole('button', { name: 'Discard changes' }).click();
+    await refresh.click();
+    await expect(page.getByRole('article')).toHaveCount(1);
+    await expect(
+      page
+        .getByLabel('Action board', { exact: true })
+        .getByRole('heading', { level: 2 }),
+    ).toHaveCount(5);
+    await expect(page.getByRole('button', { name: /archive/i })).toHaveCount(0);
+    await card(created.id).click();
+    await expect(
+      detail.getByText('archived from completed · Satisfied'),
+    ).toBeVisible();
+    await expect(
+      detail.getByText('archived from cancelled · Unresolved'),
+    ).toBeVisible();
+    await detail
+      .getByRole('button', {
+        name: `Remove prerequisite owf:action:${cancelled.id}`,
+      })
+      .click();
+    await detail.getByRole('button', { name: 'Save changes' }).click();
+    await expect(detail).toBeHidden();
+    const review = z
+      .object({ result: z.object({ action: boardAction }) })
+      .parse(JSON.parse(run('get', 'action', created.id, '--json')))
+      .result.action;
+    expect(review.blocking.dependencies.map((item) => item.uri)).toEqual([
+      `owf:action:${done.id}`,
+    ]);
+    expect(review.blocking.blocked).toBe(false);
+    expect(JSON.parse(run('get', 'action', done.id, '--json'))).toMatchObject({
+      result: { action: { state: 'archived', title: 'completed' } },
+    });
   } finally {
     if (server.exitCode === null) {
       const exited = once(server, 'exit');
