@@ -1,6 +1,6 @@
 # 0040 — Archive Actions through the CLI
 
-> Status: agreed
+> Status: reviewed
 > Description: Remove finished Actions from everyday lists and boards while keeping them retrievable and preserving dependency meaning.
 > Depends on: [0017](0017-action-blocking-cli.md), [0024](0024-view-order-cli.md) and [0027](0027-delete-action-view-cli.md).
 
