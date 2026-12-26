@@ -36,11 +36,13 @@ Keep the description concise (2-3 sentences max). Do NOT create beads tasks at t
 
 Assess the impact on documentation during this step:
 
-- Start with the active project's `AGENTS.md` and follow its documentation
-  registers. In this repository, the root `_index.md` points to the user-facing
-  `README.md`, the technical register in `docs/_index.md`, and the relevant
-  module indexes. Use `config/_index.md` for changes to configuration, prompts,
-  or skills. Follow the active project's conventions when these paths differ.
+- Start with the repository's root `AGENTS.md` and follow its task routes.
+  For specification and design work, read the relevant sections of
+  `spec/core-v0.md` and the topic's design notes under `docs/design/`.
+  For tool work, read `tools/owf/AGENTS.md`, use
+  `tools/owf/docs/increments/README.md` to locate and read the current
+  increment, then follow `tools/owf/docs/code-map.md` to the relevant rules,
+  code and tests.
 - Compare the expected behavior with what the relevant documentation says about
   workflows, CLI commands and flags, configuration and examples, and interfaces.
   Identify descriptions or examples that would become inaccurate and any new
