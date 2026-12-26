@@ -38,7 +38,11 @@ on the solution design.**
 
 ### Step 4 — Handle GHERKIN-labelled tasks
 
-If the task is labelled `GHERKIN`, use the **`python-acceptance-test-from-gherkin`** skill to create or update pytest-bdd feature files and step definitions. Do not copy those rules here.
+If the task is labelled `GHERKIN`, follow the active project's agent instructions
+to find its acceptance testing guidance. Inspect nearby feature files and step
+definitions before creating or updating them. Use the project's framework,
+file locations and verification commands. Use a specialized skill only if it
+matches the project's test stack.
 
 ### Step 5 — Complete the task
 
@@ -76,4 +80,3 @@ Do **not** leave the task in an incomplete state without this documentation.
 ## Related skills
 
 - See `frun-beads-molecule-authoring` for follow-up task quality rules and the post-completion summary comment requirement.
-- See `python-acceptance-test-from-gherkin` for implementing acceptance tests from GHERKIN-labelled tasks.
