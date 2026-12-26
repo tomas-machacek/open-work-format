@@ -23,6 +23,7 @@ import { join } from 'node:path';
 import {
   initialize,
   createAction,
+  archiveAction,
   getAction,
   listActions,
   setAction,
@@ -44,6 +45,7 @@ import {
 } from '../../support/workspace.js';
 
 class WorkspaceWorld extends World {
+  archiveTarget: PersistedAction | undefined;
   listed: PersistedAction[] = [];
   action: Action | undefined;
   actionOwner = '';
@@ -796,3 +798,130 @@ When(
     });
   },
 );
+Given(
+  '{string} depends on a {word} Action {string} that depends on {string}',
+  function (
+    this: WorkspaceWorld,
+    title: string,
+    state: string,
+    draft: string,
+    research: string,
+  ) {
+    assert.ok(state === 'completed' || state === 'cancelled');
+    const source = createAction(this.root, {
+      title: research,
+      state: 'completed',
+    }).result.action;
+    const target = createAction(this.root, { title: draft }).result.action;
+    this.archiveTarget = setAction(this.root, target.id, {
+      addDependency: [source.id],
+    }).result.action;
+    this.archiveTarget = setAction(this.root, target.id, {
+      state,
+    }).result.action;
+    const review = createAction(this.root, { title }).result.action;
+    this.action = setAction(this.root, review.id, {
+      addDependency: [target.id],
+    }).result.action;
+    assert.equal(
+      getAction(this.root, review.id).result.action.blocking.blocked,
+      state === 'cancelled',
+    );
+  },
+);
+
+Given(
+  'a completed Action {string} and an open Action {string}',
+  function (this: WorkspaceWorld, title: string, open: string) {
+    this.archiveTarget = createAction(this.root, {
+      title,
+      state: 'completed',
+    }).result.action;
+    createAction(this.root, { title: open, state: 'open' });
+  },
+);
+
+When('I archive {string}', function (this: WorkspaceWorld, title: string) {
+  assert.ok(this.archiveTarget);
+  assert.equal(this.archiveTarget.title, title);
+  archiveAction(this.root, this.archiveTarget.id);
+  this.before = snapshot(this.root);
+});
+
+Then(
+  '{string} is archived from {word} with its identity and content intact',
+  function (this: WorkspaceWorld, title: string, state: string) {
+    const target = this.archiveTarget;
+    assert.ok(target);
+    assert.equal(target.title, title);
+    assert.equal(target.state, state);
+    const archived = getAction(this.root, target.id).result.action;
+    assert.deepEqual(archived, {
+      ...target,
+      state: 'archived',
+      archived_from: state,
+      updated_at: archived.updated_at,
+    });
+  },
+);
+
+Then(
+  '{string} still depends on {string} and the prerequisite is {word}',
+  function (
+    this: WorkspaceWorld,
+    title: string,
+    draft: string,
+    result: string,
+  ) {
+    assert.ok(this.action && this.archiveTarget);
+    assert.ok(result === 'satisfied' || result === 'unsatisfied');
+    const review = getAction(this.root, this.action.id).result.action;
+    const uri = 'owf:action:' + this.archiveTarget.id;
+    assert.equal(review.title, title);
+    assert.deepEqual(review.depends_on, [uri]);
+    assert.deepEqual(review.blocking.dependencies, [
+      {
+        uri,
+        title: draft,
+        state: 'archived',
+        archived_from: this.archiveTarget.state,
+        satisfied: result === 'satisfied',
+      },
+    ]);
+    assert.equal(review.blocking.blocked, result === 'unsatisfied');
+    assert.deepEqual(
+      review.blocking.unresolved_dependencies,
+      result === 'unsatisfied' ? [uri] : [],
+    );
+  },
+);
+
+Then(
+  'I can retrieve {string} by its original ID',
+  function (this: WorkspaceWorld, title: string) {
+    assert.ok(this.archiveTarget);
+    const action = getAction(this.root, this.archiveTarget.id).result.action;
+    assert.equal(action.id, this.archiveTarget.id);
+    assert.equal(action.title, title);
+    assert.equal(action.state, 'archived');
+  },
+);
+
+When(
+  'I search Actions for {string}',
+  function (this: WorkspaceWorld, search: string) {
+    this.listed = listActions(this.root, { search }).result.actions;
+  },
+);
+When(
+  'I search Actions for {string} including archived work',
+  function (this: WorkspaceWorld, search: string) {
+    this.listed = listActions(this.root, {
+      search,
+      includeArchived: true,
+    }).result.actions;
+  },
+);
+When('I list only archived Actions', function (this: WorkspaceWorld) {
+  this.listed = listActions(this.root, { state: ['archived'] }).result.actions;
+});
