@@ -10,7 +10,7 @@ import {
   writePlacements,
   writeOrder,
 } from './views.js';
-import { readActions } from './actions-read.js';
+import { readActions, isUnarchived } from './actions-read.js';
 
 export const actionRepository: ActionRepository = {
   delete(path, id, time, validate, cleanup) {
@@ -24,7 +24,7 @@ export const actionRepository: ActionRepository = {
       const version = db
         .prepare("SELECT value FROM owf_metadata WHERE key = 'schema_version'")
         .get()?.value;
-      if (version !== '10')
+      if (version !== '11')
         throw new WorkspaceError(
           'UNSUPPORTED_STORE_VERSION',
           `Unsupported store schema ${String(version)}: ${path}`,
@@ -36,7 +36,12 @@ export const actionRepository: ActionRepository = {
           'ACTION_NOT_FOUND',
           'No Action with that ID exists in this Workspace.',
         );
-      validate(target, [...actions.values()]);
+      if (!isUnarchived(target))
+        throw new WorkspaceError(
+          'ACTION_IN_USE',
+          'Cannot delete an archived Action.',
+        );
+      validate(target, [...actions.values()].filter(isUnarchived));
       const before = { placements: readPlacements(db), order: readOrder(db) };
       const after = cleanup(before);
       writePlacements(db, before.placements, after.placements, time);
@@ -78,7 +83,7 @@ export const actionRepository: ActionRepository = {
       const version = db
         .prepare("SELECT value FROM owf_metadata WHERE key = 'schema_version'")
         .get()?.value;
-      if (version !== '10')
+      if (version !== '11')
         throw new WorkspaceError(
           'UNSUPPORTED_STORE_VERSION',
           `Unsupported store schema ${String(version)}: ${path}`,
@@ -91,16 +96,26 @@ export const actionRepository: ActionRepository = {
           'No Action with that ID exists in this Workspace.',
         );
       const snapshot = {
-        actions: [...byId.values()].map((action) =>
-          projectAction(action, (targetId) => byId.get(targetId)),
-        ),
+        actions: [...byId.values()]
+          .filter(isUnarchived)
+          .map((action) =>
+            projectAction(action, (targetId) => byId.get(targetId)),
+          ),
         views: readViews(db),
         placements: readPlacements(db),
         order: readOrder(db),
       };
+      if (!isUnarchived(current))
+        throw new WorkspaceError(
+          'ACTION_UPDATE_FAILED',
+          'Cannot edit an archived Action.',
+        );
       const action = change(
         current,
-        (targetId) => byId.get(targetId),
+        (targetId) => {
+          const target = byId.get(targetId);
+          return target && isUnarchived(target) ? target : undefined;
+        },
         snapshot,
       );
       const fields = (
@@ -205,9 +220,11 @@ export const actionRepository: ActionRepository = {
       );
       const organization = organizationChange?.(
         snapshot,
-        [...byId.values()].map((candidate) =>
-          projectAction(candidate, (targetId) => byId.get(targetId)),
-        ),
+        [...byId.values()]
+          .filter(isUnarchived)
+          .map((candidate) =>
+            projectAction(candidate, (targetId) => byId.get(targetId)),
+          ),
       );
       const placementChanged =
         organization === undefined
@@ -250,6 +267,7 @@ export const actionRepository: ActionRepository = {
       db.exec('PRAGMA busy_timeout = 1000');
       const byId = readActions(db);
       return [...byId.values()]
+        .filter(isUnarchived)
         .filter(
           (action) =>
             (filter?.owner === undefined ||
@@ -283,9 +301,9 @@ export const actionRepository: ActionRepository = {
       const byId =
         views.length === 0 ? new Map<string, Action>() : readActions(db);
       const snapshot = {
-        actions: [...byId.values()].map((candidate) =>
-          projectAction(candidate, (id) => byId.get(id)),
-        ),
+        actions: [...byId.values()]
+          .filter(isUnarchived)
+          .map((candidate) => projectAction(candidate, (id) => byId.get(id))),
         views,
         placements: readPlacements(db),
         order: readOrder(db),
@@ -316,9 +334,9 @@ export const actionRepository: ActionRepository = {
       byId.set(action.id, action);
       const organization = organizationChange?.(
         snapshot,
-        [...byId.values()].map((candidate) =>
-          projectAction(candidate, (id) => byId.get(id)),
-        ),
+        [...byId.values()]
+          .filter(isUnarchived)
+          .map((candidate) => projectAction(candidate, (id) => byId.get(id))),
       );
       if (organization) {
         writePlacements(
@@ -348,7 +366,7 @@ export const actionRepository: ActionRepository = {
       db.exec('PRAGMA busy_timeout = 1000');
       const byId = readActions(db);
       const action = byId.get(id);
-      return action === undefined
+      return action === undefined || !isUnarchived(action)
         ? undefined
         : projectAction(action, (targetId) => byId.get(targetId));
     } catch {

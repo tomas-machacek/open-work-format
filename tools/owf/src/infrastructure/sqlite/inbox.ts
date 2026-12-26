@@ -36,7 +36,7 @@ function access<T>(
     const version = db
       .prepare("SELECT value FROM owf_metadata WHERE key = 'schema_version'")
       .get()?.value;
-    if (version !== '10')
+    if (version !== '11')
       throw new WorkspaceError(
         'UNSUPPORTED_STORE_VERSION',
         `Unsupported store schema ${String(version)}: ${path}`,

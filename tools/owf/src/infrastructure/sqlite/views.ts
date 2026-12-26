@@ -7,7 +7,7 @@ import {
   type ViewPlacement,
   type ViewOrder,
 } from '../../domain/views/index.js';
-import { readActions } from './actions-read.js';
+import { readActions, isUnarchived } from './actions-read.js';
 import { projectAction } from '../../domain/actions/index.js';
 import { WorkspaceError } from '../../domain/workspaces/index.js';
 
@@ -221,7 +221,7 @@ export const viewRepository: ViewRepository = {
       const version = db
         .prepare("SELECT value FROM owf_metadata WHERE key = 'schema_version'")
         .get()?.value;
-      if (version !== '10')
+      if (version !== '11')
         throw new WorkspaceError(
           'UNSUPPORTED_STORE_VERSION',
           `Unsupported store schema ${String(version)}: ${path}`,
@@ -261,9 +261,9 @@ export const viewRepository: ViewRepository = {
       db.exec('BEGIN');
       const byId = readActions(db);
       const snapshot = {
-        actions: [...byId.values()].map((action) =>
-          projectAction(action, (id) => byId.get(id)),
-        ),
+        actions: [...byId.values()]
+          .filter(isUnarchived)
+          .map((action) => projectAction(action, (id) => byId.get(id))),
         placements: readPlacements(db, viewId),
         order: readOrder(db, viewId),
       };
@@ -294,9 +294,9 @@ export const viewRepository: ViewRepository = {
           db,
           [],
           initialOrder(
-            [...actions.values()].map((action) =>
-              projectAction(action, (id) => actions.get(id)),
-            ),
+            [...actions.values()]
+              .filter(isUnarchived)
+              .map((action) => projectAction(action, (id) => actions.get(id))),
           ),
           view.created_at,
           false,
