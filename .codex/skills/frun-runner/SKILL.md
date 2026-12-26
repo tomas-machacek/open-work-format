@@ -32,6 +32,11 @@ on the solution design.**
 
 ### Step 3 — Execute strictly within scope
 
+Before changing OWF tool code, follow `tools/owf/AGENTS.md` and use
+`tools/owf/docs/code-map.md` to locate affected modules and tests. Read and
+apply the relevant sections of `tools/owf/docs/architecture.md` and
+`tools/owf/docs/development-guidelines.md` even when the task omits them.
+
 - Do **only** what the task description asks for.
 - Do **not** fix unrelated issues you discover. Instead, create a follow-up beads task under the existing epic. See `frun-beads-molecule-authoring` for follow-up task quality rules.
 - Do **not** report blockers by expanding scope — document them and comment on the task.
