@@ -1,0 +1,80 @@
+# Agents Orchestrator Configuration - Extended Schema Example
+# This file demonstrates the complete configuration schema with structured sections
+# Copy to .frun/agents.yaml for local overrides 
+
+# ============================================================================
+# STRUCTURED FORMAT (RECOMMENDED)
+# ============================================================================
+# This format allows different configurations for runner and planner contexts
+# supported agents: claude, codex 
+
+# Default configuration - used as fallback for all contexts
+default:
+  agent: "claude"
+  model: "sonnet"
+  allowed_tools:
+    claude:
+      - Read,Edit,Write,Bash
+  system_prompt:
+    claude:
+      - beads_prime.md
+      - project_context.md
+    codex: 
+      - beads_prime.md
+      - project_context.md
+
+# Runner configuration - used by workflow_runner and task_runner
+runner:
+  # Override agent for task execution (optional, inherits from default if not set)
+  agent: "claude"
+  model: "sonnet"
+
+# Planner configuration - used by task planning workflows
+planner:
+  # Analyze subsection - used to analyze the problem (if missing, simpler analysis is done in create phase)
+  analyze:
+    agent: "claude"
+    model: "opus"
+    # Allowed tools configuration (per-agent)
+    allowed_tools:
+      claude:
+        - mcp__claude_ai_Notion__fetch
+
+  # Create subsection - used for creating beads molecules (tasks, epics, dependencies)
+  create:
+    agent: "claude"  # Can override to use different agent for planning
+    model: "sonnet"    # Can use more powerful model for complex planning
+#   system_prompt:
+#     mode: "append"
+#     general: [...]
+#     claude: [...]
+#     codex: [...]
+    allowed_tools:
+      claude:
+        - mcp__claude_ai_Notion__fetch
+
+  review:
+    agent: "codex"
+    model: "sonnet"
+    loops: 1
+
+# Visual checker configuration (optional)
+# visual_checker:
+#   agent: "claude"
+#   model: "sonnet"
+#   allowed_tools:
+#     claude:
+#       - mcp__claude_ai_Notion__fetch
+#   system_prompt:
+#     claude:
+#       - playwright_cli.md
+
+# Code reviewer configuration (optional)
+# code_reviewer:
+#   agent: "claude"
+#   model: "sonnet"
+
+merger:
+  agent: "claude"
+  model: "sonnet"
+
