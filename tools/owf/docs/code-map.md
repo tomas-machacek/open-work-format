@@ -64,13 +64,14 @@ Acceptance bindings are in `tests/acceptance/steps/`; shared fixtures in `tests/
 ## Nonlocal effects to inspect
 
 - Inbox writes commit current data and events together without Action/View reconciliation.
-  Consumption preserves historical identity; new stores use schema 10 with no migration.
+  Consumption preserves historical identity; new stores use schema 11 with no migration.
   Workspace owns `useInbox` for layout; it independently invalidates stale reads and retains confirmed writes and edit drafts;
   native dialogs guard navigation. Visibility preferences use browser storage only.
-- Action creation/state/blocking edits can affect membership and order in several
+- Action creation/archive/state/blocking edits can affect membership and order in several
   Views and dependent Actions. [reconcilePlacements](../src/application/views/reconciliation.ts)
   runs inside the SQLite writer transaction with Action/organization/event changes.
   Definitions come from Markdown outside the database snapshot; reads do not repair data.
+- [Archive](increments/0040-action-archive-cli.md): validate all dependencies before excluding archives from boards. See [rollback](../tests/acceptance/features/action-archive.feature).
 - View display joins Action projections, placements and order from one store read
   snapshot. API adapters and React preserve domain routing and received order.
 - `useBoard` tracks confirmed snapshots separately from server-confirmed filter

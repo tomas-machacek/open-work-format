@@ -86,6 +86,13 @@ reconciliation. Consumption removes the current item while preserving history.
 
 ## Execution and persistence
 
+[CLI-only archival](increments/0040-action-archive-cli.md) preserves identity and
+edges. Validate the full graph before filtering: only archived records require
+`archived_from` (completed or cancelled), which determines satisfaction. The
+writer commits disposition, placement and rank cleanup across instances and
+`action.archived` with any View events together. HTTP exposes dependency facts,
+not an archive operation.
+
 CLI directly invokes the shared application library in its own process and must
 work without the web server. HTTP invokes the same use cases. Both use one local
 SQLite database per Workspace, located inside it by default. This local placement
@@ -93,10 +100,11 @@ is an implementation choice, not a general OWF restriction.
 
 Use node:sqlite and parameterized SQL, without an ORM. Its isolation and pinned
 Node runtime retain the accepted trade-off of avoiding a separate native npm
-driver on Windows. The current store is schema 10, initialized and validated by the
+driver on Windows. The current store is schema 11, initialized and validated by the
 SQLite adapter. Unsupported versions fail without mutation or replacement;
 implicit migrations during reads, writes or repeat initialization are forbidden.
-Compatibility and migrations need a separately agreed design. The original
+Schema 10 requires a separate upgrade. Pause writes and back up the entire
+Workspace and external store before upgrading. Compatibility and migrations need a separately agreed design. The original
 no-migration rationale is in [0003](increments/0003-action-create-get.md).
 
 Calls are synchronous. Keep queries and transactions short, with bounded lock
@@ -132,7 +140,7 @@ instance/column-local manual order. Application obtains current facts through
 ports; adapters and React do not independently implement routing semantics.
 
 Evaluation retains eligible placement, otherwise applies blocked/state routing.
-All Workspace Actions are candidates; Default-board filters do not narrow Views.
+Only non-archived Workspace Actions are candidates; Default-board filters do not narrow Views.
 Every configured column remains visible. Current placement/order reads are
 write-free: continuing entries retain order, unrecorded arrivals append by ID,
 and the next relevant write records evaluated organization. Removed referenced
@@ -269,7 +277,7 @@ lifecycle are deferred; this describes the agreed direction, not delivered code.
 Deferred implementation includes Workspace registration,
 Windows URI dispatch and explicit browser URLs (React Router remains the planned
 routing choice when those URLs are implemented). Other deferred work includes
-Action archiving, View editing in the browser, Snapshots, broader View capabilities,
+View editing in the browser, Snapshots, broader View capabilities,
 Markdown-ID lookup, advanced concurrency, migrations, backup/restore tooling,
 LAN hosting and distribution packaging. Implement only a separately agreed scope.
 

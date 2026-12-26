@@ -105,56 +105,11 @@ parity wording and scenario with the CLI-only decision during implementation.
 
 ## Acceptance criteria
 
-Replace these drafts with links to canonical feature scenarios at implementation.
-
-```gherkin
-Feature: Archive finished Actions
-  Scenario Outline: AC1 Preserve the outcome of a prerequisite
-    Given "Review" depends on a <state> Action "Draft"
-    When I archive "Draft"
-    Then "Draft" is archived from <state> with its identity and content intact
-    And "Review" still depends on "Draft"
-    And the prerequisite is <result>
-
-    Examples:
-      | state     | result      |
-      | completed | satisfied   |
-      | cancelled | unsatisfied |
-
-  Scenario: AC2 Retrieve archived work explicitly
-    Given a completed Action "Compare suppliers" and an open Action "Call supplier"
-    When I archive "Compare suppliers"
-    Then a normal search for "supplier" finds only "Call supplier"
-    And the same search including archived work finds both Actions
-    And listing archived work finds only "Compare suppliers"
-    And I can retrieve "Compare suppliers" by its original ID
-
-  Scenario: AC3 Preserve board organization
-    Given a cancelled Action placed between two cards in each of two Views
-    When I archive that Action
-    Then it is absent from Default Kanban and both Views
-    And each View keeps its remaining cards in their previous relative order
-
-  Scenario Outline: AC4 Reject an invalid archive
-    Given an Action in state <state>
-    When I attempt to archive it
-    Then I receive an explanation of the invalid transition
-    And the Action, View organization and event history are unchanged
-
-    Examples:
-      | state       |
-      | open        |
-      | in_progress |
-      | waiting     |
-      | archived    |
-
-  Scenario: AC5 Leave no partial archive
-    Given a completed Action with a saved position in a View
-    When recording the archive event fails during archival
-    Then the Action remains completed in its original position
-    And the event history is unchanged
-```
-
+- [AC1 — Preserve prerequisite outcomes](../../tests/acceptance/features/action-blocking.feature#L44)
+- [AC2 — Retrieve archived work explicitly](../../tests/acceptance/features/action-list.feature#L22)
+- [AC3 — Preserve board organization](../../tests/acceptance/features/action-archive.feature#L2)
+- [AC4 — Reject invalid archival](../../tests/acceptance/features/action-archive.feature#L8)
+- [AC5 — Roll back event failure](../../tests/acceptance/features/action-archive.feature#L21)
 - **AC6 — Interfaces.** Both selector forms, output formats, filter combinations,
   exit codes and guidance follow the CLI contract. No other write path can
   archive or reopen an Action. Web refresh and dependency details remain usable.

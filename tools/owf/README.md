@@ -121,9 +121,9 @@ Read/validation failures and failed transactions leave items and events unchange
 
 ### Store compatibility
 
-This version initializes schema 10. Older stores, including schema 9, are rejected
-without mutation, replacement or automatic migration, including repeat init. There
-is no upgrade command in this increment. Keep operational Workspaces intact; do
+This version initializes schema 11. Older stores, including schema 10, are rejected
+without mutation, replacement or automatic migration, including repeat init. Schema 10
+requires a separate upgrade before use; no upgrade command is provided. Keep operational Workspaces intact; do
 not delete a store to bypass a version error. A data-preserving migration path
 requires separate work. Before any future upgrade, stop all writers and back up
 the complete Workspace and any external operational storage; an available backup
@@ -178,7 +178,7 @@ cancelling does not. A text click waits briefly to allow native double-click wor
 selection. Normal touch swipes scroll; hold on background to begin dragging.
 
 Entry into Blocked asks for a manual reason only when none exists; cancel writes
-nothing. Waiting never prompts. Moves use the shared CLI operation and schema 10.
+nothing. Waiting never prompts. Moves use the shared CLI operation and schema 11.
 Positions resolve against server facts at execution time, so concurrent CLI changes
 can change neighbours; an invalid position fails rather than being clamped.
 During dragging and required-reason input, refresh is queued and navigation is
@@ -191,7 +191,7 @@ the special Blocked column has no creation control. The chosen column supplies
 its default state and receives the new Action at the end.
 Create instances and edit definitions through the CLI/Markdown workflow below.
 View editing in the browser, selection persistence,
-windows, Snapshots and Action archiving remain deferred. Use web or CLI moves to organize
+windows, Snapshots remain deferred. Use web or CLI moves to organize
 the same Actions independently in different instances. In the shipped example,
 unplaced unblocked Open Actions enter **New to organize**; move them to **Todo**
 without changing state. **Active** combines
@@ -200,7 +200,7 @@ backlog and Backlog belong only to the broader design example.
 
 ## View instances
 
-Use a fresh Workspace initialized by this version (Operational Store schema 10).
+Use a fresh Workspace initialized by this version (Operational Store schema 11).
 Prepare `_views/` manually with a navigation `index.md`, for example:
 
 ```markdown
@@ -253,7 +253,7 @@ the stored `result.view`, and ordered `result.columns`. Each column has `id`,
 derived `blocked` boolean and numeric one-based `position`. Human output shows the same order and content and
 marks empty columns. Get returns configuration only; list inventories instances.
 
-All current Actions across the Workspace are evaluated, even when invoked from a
+All non-archived Actions across the Workspace are evaluated, even when invoked from a
 Project/Outcome directory. An eligible stored placement takes precedence, including
 an ordinary `include_blocked` column. Otherwise a blocked non-terminal Action
 prefers the special Blocked column; otherwise the effective
@@ -292,9 +292,7 @@ Change `owf.defaults.open` in the shared definition to `todo` and show again to
 see live routing without refresh/rebuild. Current dependency facts are reused
 even when prerequisites are outside the View. Missing prerequisites and malformed
 Actions fail the entire read, including Actions that routing would otherwise omit.
-Schema 9 supports five execution states; Action archival and archived prerequisite
-dispositions are not supported by this version. Externally injected `archived`
-records are invalid store data and fail explicitly.
+Archived Actions never enter routing, even when blocked.
 
 Edit the shared Markdown definition and get either instance again: both use the
 new valid configuration while retaining their own title and UUID. A missing,
@@ -563,7 +561,7 @@ description and timestamps; `--json` emits the complete result envelope.
 The PowerShell example saves the creation response and passes its real ID/URI
 to get. In the generated Workspace guide, `{id}` denotes that returned UUID.
 
-`list actions` returns every Action in the discovered Workspace, even when run
+`list actions` returns every non-archived Action in the discovered Workspace, even when run
 from inside a Project. `--owner /` selects only Workspace-owned Actions;
 `--owner /_projects/kitchen/` selects only Actions directly owned by that
 Project. Add `--recursive` to include Actions whose stored owner URLs are below
@@ -591,7 +589,7 @@ fail the read even outside the selected results.
 single-line. Descriptions preserve literal Markdown, including an empty string;
 clear removes the optional field. An explicit owner URL is validated with its
 Project/Outcome chain; `/` selects the Workspace. Other edits preserve the
-stored owner even when its Markdown directory has disappeared. All states,
+stored owner even when its Markdown directory has disappeared. All non-archived states,
 including terminal states, allow content and ownership edits.
 
 State accepts `open`, `in_progress`, `waiting`, `completed`, `cancelled`.
@@ -607,14 +605,36 @@ transaction saves neither change nor event. `ACTION_NOT_FOUND` means the ID is
 absent; `ACTION_CONFLICT` reports a rejected conditional write;
 `ACTION_UPDATE_FAILED` reports a write failure or clock rollback. The browser preserves blocking data and enforces shared completion rules.
 
-Fresh PoC Workspaces use schema 10. Older stores (including schemas 6, 7, 8 and 9) are refused with
+Fresh PoC Workspaces use schema 11. Older stores (including schema 10) are refused with
 `UNSUPPORTED_STORE_VERSION` without migration or mutation;
 create a new disposable Workspace with `owf init` to try this increment. Never
 reset or overwrite an existing store.
 
 Repeat `list actions --state STATE` to match any listed state; duplicates do not
 repeat Actions. Owner scope and state selection combine with AND. Comma-separated
-states are invalid. Without state selection, terminal Actions are included.
+states are invalid. Completed and cancelled Actions remain listed until archived.
+
+### Archive finished Actions (CLI only)
+
+To tidy boards without losing a record, replace ACTION_ID with the UUID of
+a completed or cancelled Action. Choose one archive command, not both:
+
+```sh
+owf archive action ACTION_ID
+owf archive action owf:action:ACTION_ID --json
+owf get action ACTION_ID --json
+owf list actions --state archived
+owf list actions --include-archived --search "supplier" --json
+```
+
+Archive runs without prompting and preserves identity and dependencies. Read
+archived_from in JSON to distinguish completed from cancelled. Refresh
+Default Kanban or any View to remove the card without reordering survivors.
+There is no restore, edit or move for archived Actions.
+
+Default searches omit archives. Use --include-archived for all six states or
+repeat --state to select a union, never both. Owner, recursion and search
+still narrow results. Filtering by completed alone excludes archives.
 Get and list stay read-only and include `waiting_for` only when present.
 Archive and Outcome dependency targets are not implemented.
 
@@ -637,15 +657,16 @@ projection with no deletable instance ID.
 Deletion is permanent, with no undo, trash or force bypass. Any other Action
 depending on the target rejects deletion with `ACTION_IN_USE` (exit 1), even
 when the prerequisite is completed or the dependent is terminal or has another
-owner. The message lists referring canonical URIs and titles in stable ID order.
-Explicitly remove or redirect those dependencies first:
+owner. Archived dependents also guard their targets and cannot be edited to remove links. The message lists referring canonical URIs and titles in stable ID order.
+Archived dependents also prevent deletion and cannot be edited. For editable
+dependents, explicitly remove or redirect those dependencies first:
 
 ```sh
 owf set action DEPENDENT_ID --remove-dependency ACTION_ID
 owf delete action ACTION_ID --json
 ```
 
-Deleting an Action in any supported execution state removes its record,
+Deleting an Action, even an archived one, removes its record,
 outgoing dependencies (including self-dependency), and placements/order in every
 View. Surviving Actions keep all data and relative order; stored rank gaps close.
 Missing Markdown owners and broken View definitions do not block this scoped
@@ -669,10 +690,7 @@ Store availability/version diagnostics remain explicit.
 Data cleanup and events commit or roll back together. Exactly one `action.deleted`
 or `view.deleted` event retains the identity, title and deletion time; all prior
 events remain historical evidence. Action cleanup retains placement/order event
-conventions; View deletion emits no per-card events. Schema 9 removes current
-foreign keys from historical event identities, retains foreign keys on current
-organization, and adds deletion event kinds and titles. Schema 8 and all other
-versions are rejected without migration or replacement.
+conventions; View deletion emits no per-card events. Historical event identities need no live record.
 
 Browser Refresh reads CLI deletions through the existing API. A deleted selected
 View uses the existing disappeared-instance error; Default Kanban remains
@@ -703,8 +721,8 @@ Cycles and self-dependencies can be stored; no cycle linter is provided yet.
 The optional nonblank manual reason is literal text, independent of waiting_for
 and execution state. Omission preserves it. Clear it explicitly before or together
 with entering completed or cancelled; setting a reason on a terminal result fails.
-Clearing an absent reason succeeds unchanged. Only completed prerequisites satisfy
-dependencies; cancelled, waiting, open and in_progress targets remain unresolved.
+Clearing an absent reason succeeds unchanged. Completed prerequisites, including archived completions, satisfy
+dependencies; cancelled (including archived cancellations), waiting, open and in_progress targets remain unresolved.
 Completion requires all remaining prerequisites satisfied (ACTION_BLOCKED, exit 1,
 with unresolved IDs); cancellation does not. Removing an obsolete edge and
 completing can be one update. Reopening a target changes derived blocking on the
@@ -763,7 +781,7 @@ tree does not claim strict OKF bundle conformance.
 The tool refuses target collisions and unavailable/unsupported stores. It does
 not rename, repair, overwrite, or create nested Workspaces. Fresh initialization
 creates `owf_metadata`, Inbox Items, Actions, View instances, and the Operational Event Log with format
-`owf-tool-operational` and schema version `10`; profile version `0.1` and package
+`owf-tool-operational` and schema version `11`; profile version `0.1` and package
 version `0.0.0` are independent. Older and unknown schema versions are rejected
 without upgrade. Use a fresh disposable directory to try this version; do not
 overwrite an existing Workspace. This is
@@ -899,7 +917,7 @@ Confirmed writes refresh dependents, including after target title edits. Target-
 refresh updates derived facts while preserving source drafts; source changes
 require explicit reload. Stale/unavailable facts are labeled. A successful save
 followed by refresh failure remains a successful save; do not repeat it. The
-board requires schema 10, with no migration or implicit store replacement.
+board requires schema 11, with no migration or implicit store replacement.
 
 The editor uses the same owner picker. An unavailable stored owner stays visible;
 editing other fields retains it without requiring its Markdown context. Selecting
@@ -920,7 +938,7 @@ metadata return 503 `OWNER_DISCOVERY_FAILED` rather than a partial list. Respons
 use `Cache-Control: no-store`; discovery does not read the Operational Store.
 
 `GET /api/actions` returns `{ workspace: { root }, actions: [...] }` with complete
-ordered records. Optional `search`, `owner` and `recursive=true|false` select through
+ordered non-archived records. Optional `search`, `owner` and `recursive=true|false` select through
 the shared CLI/application operation. Each parameter may occur only once;
 recursive true requires an owner. Explicit blank search, invalid owner URLs,
 unknown/repeated parameters and malformed recursion return 400 in the existing
