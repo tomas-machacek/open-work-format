@@ -51,6 +51,7 @@ export const boardQuery = z
   }));
 export type BoardQuery = z.infer<typeof boardQuery>;
 export const listActionsOptions = z.object({
+  includeArchived: z.boolean().optional(),
   search: z.string().optional(),
   state: z.array(z.string()).optional(),
   owner: z.string().optional(),

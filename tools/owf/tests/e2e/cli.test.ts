@@ -1175,3 +1175,154 @@ test('built search CLI validates arguments, combines filters and runs the docume
     'User instructions',
   );
 }, 30000);
+
+test('archive persists both dispositions and intersects state selection with scope and search', () => {
+  const root = workspaceFixture();
+  create(root, { type: 'project', title: 'Other', slug: 'other' });
+  const owner = '/_projects/other/';
+  const done = createAction(root, {
+    title: 'Supplier draft',
+    state: 'completed',
+    owner,
+  }).result.action;
+  const cancelled = createAction(root, { title: 'Dropped', state: 'cancelled' })
+    .result.action;
+  for (const state of [
+    'open',
+    'in_progress',
+    'waiting',
+    'completed',
+    'cancelled',
+  ]) {
+    createAction(root, {
+      title: 'Supplier ' + state,
+      state,
+      ...(state === 'waiting' ? { waitingFor: 'Reply' } : {}),
+    });
+  }
+  createAction(root, {
+    title: 'Supplier outside',
+    owner: '/_projects/other/',
+    state: 'completed',
+  });
+  const cwd = join(root, '_projects/other');
+  function success(...args: string[]) {
+    const output = run(cwd, args);
+    expect(output.status, output.stdout + output.stderr).toBe(0);
+    return output.stdout;
+  }
+  const human = success('archive', 'action', done.id);
+  expect(human).toContain('archived action');
+  const archived = {
+    id: cancelled.id,
+    state: 'archived',
+    archived_from: 'cancelled',
+  };
+  expect(
+    JSON.parse(
+      success('archive', 'action', 'owf:action:' + cancelled.id, '--json'),
+    ),
+  ).toMatchObject({
+    ok: true,
+    result: { status: 'archived', action: archived },
+  });
+  expect(
+    JSON.parse(success('get', 'action', cancelled.id, '--json')),
+  ).toMatchObject({ result: { action: archived } });
+  for (const output of [
+    human,
+    success('get', 'action', 'owf:action:' + done.id),
+    success('list', 'actions', '--state', 'archived'),
+  ]) {
+    expect(output).toContain(done.id);
+    expect(output).toContain('State: archived\nArchived from: completed');
+  }
+  function list(...args: string[]) {
+    return z
+      .object({
+        result: z.object({
+          actions: z.array(
+            z.object({
+              id: z.string(),
+              state: z.string(),
+              archived_from: z.string().optional(),
+            }),
+          ),
+        }),
+      })
+      .parse(JSON.parse(success('list', 'actions', ...args, '--json'))).result
+      .actions;
+  }
+  const search = ['--search', 'supplier'];
+  const normal = list(...search);
+  expect(normal).toHaveLength(6);
+  for (const action of normal)
+    expect(action).not.toHaveProperty('archived_from');
+  const all = list('--include-archived');
+  expect(new Set(all.map((a) => a.state))).toEqual(
+    new Set([
+      'open',
+      'in_progress',
+      'waiting',
+      'completed',
+      'cancelled',
+      'archived',
+    ]),
+  );
+  expect(all).toContainEqual(archived);
+  const draft = { id: done.id, state: 'archived', archived_from: 'completed' };
+  expect(list('--include-archived', ...search)).toContainEqual(draft);
+  expect(list('--state', 'completed').map((item) => item.id)).not.toContain(
+    done.id,
+  );
+  expect(
+    list(
+      '--owner',
+      '/',
+      '--recursive',
+      '--state',
+      'open',
+      '--state',
+      'archived',
+      ...search,
+    ),
+  ).toHaveLength(2);
+  expect(
+    list('--owner', owner, '--state', 'open', '--state', 'archived', ...search),
+  ).toEqual([draft]);
+  expect(success('archive', 'action', '--help')).toContain('owf:action');
+  expect(success('list', 'actions', '--help')).toContain('--include-archived');
+}, 30000);
+
+test('archive reports structured argument, lookup, transition and store errors', () => {
+  const root = workspaceFixture();
+  function failure(args: string[], status: number, code: string) {
+    const output = run(root, [...args, '--json']);
+    expect(output.status, output.stdout + output.stderr).toBe(status);
+    expect(JSON.parse(output.stdout)).toMatchObject({
+      ok: false,
+      error: { code },
+    });
+    return output.stdout;
+  }
+  failure(
+    ['list', 'actions', '--include-archived', '--state', 'open'],
+    2,
+    'INVALID_ARGUMENT',
+  );
+  failure(['archive', 'action', 'bad'], 2, 'INVALID_ARGUMENT');
+  failure(
+    ['archive', 'action', '00000000-0000-4000-8000-000000000000'],
+    1,
+    'ACTION_NOT_FOUND',
+  );
+  const action = createAction(root, { title: 'Finished', state: 'completed' })
+    .result.action;
+  const args = ['archive', 'action', action.id];
+  expect(run(root, args).status).toBe(0);
+  expect(failure(args, 1, 'ACTION_UPDATE_FAILED')).toContain(
+    'in state archived. Only completed or cancelled',
+  );
+  writeFileSync(join(root, '_store/owf.sqlite'), 'corrupt');
+  failure(args, 1, 'INVALID_STORE');
+}, 15000);
