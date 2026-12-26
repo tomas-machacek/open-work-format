@@ -10,8 +10,8 @@
 
 # Default configuration - used as fallback for all contexts
 default:
-  agent: "claude"
-  model: "sonnet"
+  agent: "codex"
+  model: "gpt-6.2-sol"
   allowed_tools:
     claude:
       - Read,Edit,Write,Bash
@@ -26,15 +26,15 @@ default:
 # Runner configuration - used by workflow_runner and task_runner
 runner:
   # Override agent for task execution (optional, inherits from default if not set)
-  agent: "claude"
-  model: "sonnet"
+  agent: "codex"
+  model: "gpt-6.2-sol"
 
 # Planner configuration - used by task planning workflows
 planner:
   # Analyze subsection - used to analyze the problem (if missing, simpler analysis is done in create phase)
   analyze:
-    agent: "claude"
-    model: "opus"
+    agent: "codex"
+    model: "gpt-6.2-sol"
     # Allowed tools configuration (per-agent)
     allowed_tools:
       claude:
@@ -42,8 +42,8 @@ planner:
 
   # Create subsection - used for creating beads molecules (tasks, epics, dependencies)
   create:
-    agent: "claude"  # Can override to use different agent for planning
-    model: "sonnet"    # Can use more powerful model for complex planning
+    agent: "codex"  # Can override to use different agent for planning
+    model: "gpt-6.2-sol"    # Can use more powerful model for complex planning
 #   system_prompt:
 #     mode: "append"
 #     general: [...]
@@ -55,7 +55,7 @@ planner:
 
   review:
     agent: "codex"
-    model: "sonnet"
+    model: "gpt-6.2-sol"
     loops: 1
 
 # Visual checker configuration (optional)
@@ -75,6 +75,6 @@ planner:
 #   model: "sonnet"
 
 merger:
-  agent: "claude"
-  model: "sonnet"
+  agent: "codex"
+  model: "gpt-6-luna"
 
